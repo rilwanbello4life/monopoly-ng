@@ -1,0 +1,5 @@
+# runtime state next to the game — never committed
+scores.json
+pool.json
+__pycache__/
+*.pyc

@@ -1,0 +1,70 @@
+:root{--bg:#0e1418;--panel:#161d22;--ink:#e8efe6;--dim:#93a39a;--gold:#e9c46a;--red:#d9634e;--green:#6fb98a;--line:#2b3a40}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,Segoe UI,Roboto,Arial,sans-serif}
+h1{margin:0;padding:14px 18px;font-size:20px;letter-spacing:.12em;text-transform:uppercase;color:var(--gold)}
+.wrap{display:flex;flex-wrap:wrap;gap:10px;padding:14px}
+.tiles{position:relative;width:min(78vh,78vw);aspect-ratio:1}
+.tile{position:absolute;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:6px;font-size:11px;overflow:hidden}
+.band{height:12px;margin:-12px -6px 4px;border-radius:3px}
+.price{color:var(--dim);font-size:10px}
+.centre{position:absolute;left:26%;top:26%;width:48%;height:48%;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center}
+.centre h2{font-size:26px;color:var(--gold);margin:0}
+.centre p{color:var(--dim);font-size:13px;margin:6px 0}
+.log{position:fixed;left:14px;bottom:14px;width:340px;max-height:46vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:12px}
+.panel{position:fixed;right:14px;bottom:14px;width:320px;max-height:60vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:12px}
+.panel h2{font-size:13px;color:var(--gold);margin:0 0 6px}
+.row{display:flex;align-items:center;gap:8px;margin:5px 0}
+.dot{width:11px;height:11px;border-radius:6px}
+.amt{font-weight:600}
+.bad{color:var(--red)}
+.note{color:var(--dim);font-size:11px}
+button{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px 12px;font-size:13px;cursor:pointer;transition:background .15s,border-color .15s,transform .1s}
+button:hover{background:#1c262c;border-color:var(--gold)}
+button:active{transform:translateY(1px)}
+button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+button.go{border:1px solid var(--gold);color:var(--gold)}
+#actions{position:fixed;left:14px;top:64px;display:flex;gap:8px;flex-wrap:wrap}
+#hint{position:fixed;left:14px;top:44px;color:var(--dim);font-size:13px}
+/* flow: one centered card; the board is hidden until the game starts */
+#flow{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(580px,94vw);max-height:86vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 22px;font-size:14px;box-shadow:0 12px 30px rgba(0,0,0,.5);z-index:20}
+.fstep{color:var(--gold);font-size:15px;font-weight:600;margin:0 0 8px}
+.fnote{color:var(--dim);font-size:12px;margin:4px 0 10px}
+.frow{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.fcard{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:8px 0}
+.pickname{font-weight:700;color:var(--gold)}
+.picksub{color:var(--dim);font-size:12px}
+.picknote{color:var(--dim);font-size:12px}
+/* trade picker: bottom strip, only shown while a trade is being built */
+#trade{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);width:min(560px,90vw);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:13px;z-index:15}
+.tlayer{position:absolute;inset:0}
+.tok{position:absolute;font-size:30px;line-height:1;z-index:6;transition:left .24s ease-out,top .24s ease-out;filter:drop-shadow(0 3px 4px rgba(0,0,0,.7))}
+@keyframes hop{0%{transform:translateY(0)}45%{transform:translateY(-9px) scale(1.15)}100%{transform:translateY(0)}}
+.tok.hop{animation:hop .24s}
+#dice{position:absolute;left:24%;top:30%;width:52%;height:26%;cursor:pointer}
+#dice:hover{transform:scale(1.07)}
+@keyframes tumble{0%{transform:rotate(-30deg) scale(.5);opacity:.2}55%{transform:rotate(10deg) scale(1.08);opacity:1}100%{transform:rotate(0) scale(1)}}
+.tumble{animation:tumble .55s ease-out}
+@keyframes flash{0%{box-shadow:0 0 0 4px var(--gold)}100%{box-shadow:0 0 0 0 transparent}}
+.tile.flash{animation:flash .9s}
+@keyframes glow{0%{box-shadow:0 0 0 5px var(--gold)}100%{box-shadow:0 0 0 0 transparent}}
+.tile.glow{animation:glow 1.2s}
+.lbar{position:relative;height:7px;background:var(--line);border-radius:4px;margin:8px 0}
+.lfill{position:absolute;left:0;top:0;height:7px;background:var(--gold);border-radius:4px;transition:width .9s linear}
+/* tile detail card: opens with a pop next to the clicked tile, click to close */
+#tcard{position:fixed;left:0;top:0;transform:translate(-50%,-100%);width:min(360px,70vw);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 16px;font-size:12px;z-index:25;pointer-events:auto;box-shadow:0 10px 24px rgba(0,0,0,.5)}
+#tcard.pop{animation:pop .3s ease-out}
+@keyframes pop{0%{transform:translate(-50%,-100%) scale(.55);opacity:0}70%{transform:translate(-50%,-100%) scale(1.04);opacity:1}100%{transform:translate(-50%,-100%) scale(1);opacity:1}}
+.tcardname{font-weight:700;color:var(--gold);font-size:14px}
+.tcardline{color:var(--dim);margin:4px 0}
+.tcardown{color:var(--green);font-weight:600}
+/* chance/cargo card flip in the middle of the board */
+#cardfly{position:absolute;left:14%;top:8%;width:72%;height:80%;pointer-events:none;z-index:8}
+#cardfly.flip{animation:flip 1.7s ease-out}
+@keyframes flip{0%{transform:rotateY(95deg) scale(.6);opacity:0}25%{transform:rotateY(0) scale(1);opacity:1}80%{transform:rotateY(0) scale(1);opacity:1}100%{transform:rotateY(0) scale(1.02);opacity:0}}
+.cft{background:#f4f1e8;color:#1a2226;border-radius:8px;padding:10px 14px;font-size:13px;font-weight:600;backface-visibility:hidden}
+/* a tile that just took rent shakes */
+@keyframes hit{0%{transform:translateX(0)}25%{transform:translateX(-3px)}55%{transform:translateX(3px)}80%{transform:translateX(-2px)}100%{transform:translateX(0)}}
+.tile.hit{animation:hit .4s}
+/* flow screens slide up as each step opens */
+.flow.rise{animation:rise .3s ease-out}
+@keyframes rise{0%{transform:translate(-50%,-50%) translateY(16px);opacity:0}100%{transform:translate(-50%,-50%) translateY(0);opacity:1}}
