@@ -3,6 +3,11 @@ This file is the contract for the game. CHECKLIST.md beside it tracks state.
 Both are linked from the home directory: ~/monopoly-plan.md, ~/monopoly-checklist.md.
 Keep both updated whenever work lands.
 
+## Where it lives
+Its own repo: ~/Projects/monopoly-ng (git, branch main). It was moved out of the
+workstation repo on 2026-11-28 so it can be worked on anywhere. Run it with
+`python3 save.py 8123` from that directory.
+
 ## What we are building
 A single-file browser game (index.html). One board per state: you pick a city and
 the whole board — areas, airports, utility bills, cards — is about that city. The
