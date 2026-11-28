@@ -23,7 +23,8 @@ button:hover{background:#1c262c;border-color:var(--gold)}
 button:active{transform:translateY(1px)}
 button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 button.go{border:1px solid var(--gold);color:var(--gold)}
-#actions{position:fixed;left:14px;top:64px;display:flex;gap:8px;flex-wrap:wrap}
+/* action prompts live inside the board's centre, under the dice */
+#actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:26px}
 #hint{position:fixed;left:14px;top:44px;color:var(--dim);font-size:13px}
 /* flow: one centered card; the board is hidden until the game starts */
 #flow{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(580px,94vw);max-height:86vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 22px;font-size:14px;box-shadow:0 12px 30px rgba(0,0,0,.5);z-index:20}
@@ -50,13 +51,15 @@ button.go{border:1px solid var(--gold);color:var(--gold)}
 .tile.glow{animation:glow 1.2s}
 .lbar{position:relative;height:7px;background:var(--line);border-radius:4px;margin:8px 0}
 .lfill{position:absolute;left:0;top:0;height:7px;background:var(--gold);border-radius:4px;transition:width .9s linear}
-/* tile detail card: opens with a pop next to the clicked tile, click to close */
-#tcard{position:fixed;left:0;top:0;transform:translate(-50%,-100%);width:min(360px,70vw);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 16px;font-size:12px;z-index:25;pointer-events:auto;box-shadow:0 10px 24px rgba(0,0,0,.5)}
+/* property card: real Monopoly card look, opens at the centre of the board, click to close */
+#tcard{position:fixed;left:0;top:0;transform:translate(-50%,-50%);width:min(340px,64vw);background:#f4f1e8;color:#1a2226;border:1px solid var(--line);border-radius:10px;padding:0;font-size:13px;z-index:25;pointer-events:auto;overflow:hidden;box-shadow:0 12px 28px rgba(0,0,0,.55)}
 #tcard.pop{animation:pop .3s ease-out}
-@keyframes pop{0%{transform:translate(-50%,-100%) scale(.55);opacity:0}70%{transform:translate(-50%,-100%) scale(1.04);opacity:1}100%{transform:translate(-50%,-100%) scale(1);opacity:1}}
-.tcardname{font-weight:700;color:var(--gold);font-size:14px}
-.tcardline{color:var(--dim);margin:4px 0}
-.tcardown{color:var(--green);font-weight:600}
+@keyframes pop{0%{transform:translate(-50%,-50%) scale(.55);opacity:0}70%{transform:translate(-50%,-50%) scale(1.04);opacity:1}100%{transform:translate(-50%,-50%) scale(1);opacity:1}}
+.tcardhead{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6);font-weight:700;font-size:15px}
+.tcardhead b{font-weight:700;font-size:13px}
+.tcardrent{padding:12px 16px 4px;font-size:13px;color:#1a2226;line-height:1.8}
+.tcardnote{padding:6px 16px;font-size:11px;color:#5a6a6e}
+.tcardown{padding:8px 16px;font-size:12px;color:#1a5c34;font-weight:600}
 /* chance/cargo card flip in the middle of the board */
 #cardfly{position:absolute;left:14%;top:8%;width:72%;height:80%;pointer-events:none;z-index:8}
 #cardfly.flip{animation:flip 1.7s ease-out}

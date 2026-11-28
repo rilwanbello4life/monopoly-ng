@@ -4,8 +4,9 @@ Both are linked from the home directory: ~/monopoly-plan.md, ~/monopoly-checklis
 Keep both updated whenever work lands.
 
 ## Where it lives
-Its own repo: ~/Projects/monopoly-ng (git, branch main). It was moved out of the
-workstation repo on 2026-11-28 so it can be worked on anywhere. Run it with
+Its own repo: ~/Projects/monopoly-ng (git, branch main), pushed to
+github.com/rilwanbello4life/monopoly-ng. It was moved out of the workstation
+repo on 2026-11-28 so it can be worked on anywhere. Run it with
 `python3 save.py 8123` from that directory.
 
 ## What we are building
@@ -54,8 +55,12 @@ solo against 1–3 drivers, or find a table online. Online: the player joins a
 pool of people searching for the same board (/pool endpoint, pool.json,
 entries older than 5 minutes pruned); a 20-second countdown with a bar; at
 the end the game starts if at least 2 are at the table, up to 4. Token and
-dice stay changeable during the countdown. Board life: tokens hop, dice
-tumble, purchases flash, passing Start glows. Voice chat for the online
+dice stay changeable during the countdown. Board life: tokens walk tile to
+tile, dice are clickable, purchases flash, passing Start glows. The action
+prompts (Roll, Buy, Trade...) sit at the centre of the board, under the dice.
+Clicking an area opens a real Monopoly property card — colour header with the
+area name and price, rent ladder line by line, house cost, and the group note —
+opened dead centre of the board; click it to close. Voice chat for the online
 lobby is a stated future step, not built.
 
 ## Decisions I made (not asked for — flag if wrong)

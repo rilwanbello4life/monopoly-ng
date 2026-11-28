@@ -26,11 +26,13 @@ Updated: 2026-11-28. [x] done · [ ] planned · [?] needs your input
 [x] Your areas panel: every owned area with the rent it pays now, houses and hotels shown
 [x] Trading: offer one area for another driver's; the driver weighs printed prices and answers; houses come back on traded areas
 [x] Board life round 2: colour bands doubled, tokens walk tile to tile, dice are clickable to roll, tiles clicked open a popping detail card (rent table, owner, houses), Chance/Cargo cards flip over the board, rent-taking tiles shake, flow screens slide in, buttons have hover/press states
+[x] Own repo: moved out of the workstation repo to ~/Projects/monopoly-ng, git initialised, pushed to github.com/rilwanbello4life/monopoly-ng; home symlinks repointed
+[x] Board life round 3: action prompts (Roll, Buy, Trade...) live at the centre of the board under the dice; clicked areas open a real Monopoly card — colour header with the area name and price, rent ladder line by line, house cost, group note ("own all X, rent doubled") — opening dead centre of the board, click to close
 
 ## Planned
 [ ] Voice chat in the online lobby (stated future step)
 [ ] Other boards (OYO, Rivers, Akwa Ibom...) — waiting on names from you
-[ ] Commit the game project to git (only when you ask)
+[x] Commit the game project to git — done 2026-11-28: own repo, pushed to GitHub
 
 ## Needs your input
 [?] Which boards beyond Lagos, and their area names

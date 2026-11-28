@@ -79,17 +79,25 @@ function renderTiles(){tlayerEl.innerHTML='';BOARD.forEach((b,i)=>{const p=place
  if(b.o!=null)h+=`<div style="position:absolute;bottom:3px;right:3px;width:11px;height:11px;border-radius:6px;border:1px solid #fff;background:${PC[b.o]}"></div>`;
  if(b.h)h+=`<div style="font-size:9px;color:var(--green)">houses ${b.h}</div>`;
  d.innerHTML=h;tlayerEl.appendChild(d);});flashAt=-1;glowAt=-1;shakeAt=-1;}
-/* tile detail card: pops open beside the clicked tile; click it to close */
-function tileInfo(i,el){const b=BOARD[i];let d='';
- if(b.t==='p')d=`Rent now ${fmt(rentFor(i))} · base ${fmt(b.r[0]*S)} · 1h ${fmt(b.r[1]*S)} · 2h ${fmt(b.r[2]*S)} · 3h ${fmt(b.r[3]*S)} · 4h ${fmt(b.r[4]*S)} · hotel ${fmt(b.r[5]*S)} · house ${fmt((b.p/2)*S)}`;
- else if(b.t==='rail')d='Rent ₦1.25m / ₦2.5m / ₦5m / ₦10m by hubs owned';
- else if(b.t==='util')d='4× the dice · 10× with both bills';
- else if(b.t==='tax')d=`Costs ${fmt(b.p*S)} on landing`;
+/* property card: real-card look, pops open at the centre of the board; click it to close */
+function tileInfo(i,el){const b=BOARD[i];const GN={brown:'Brown',light:'Light Blue',pink:'Pink',orange:'Orange',red:'Red',yellow:'Yellow',green:'Green',blue:'Dark Blue'};
+ let head='',rows='',note='';
+ if(b.t==='p'){head=`<div class="tcardhead" style="background:${G[b.g]}">${b.n}<b>${fmt(b.p*S)}</b></div>`;
+  rows=`Rent — ${fmt(b.r[0]*S)}`;for(let k=1;k<=4;k++)rows+=`<br>${k} house${k>1?'s':''} — ${fmt(b.r[k]*S)}`;
+  rows+=`<br>Hotel — ${fmt(b.r[5]*S)}<br>House cost — ${fmt((b.p/2)*S)}`;
+  note=`If you own all ${GN[b.g]} areas, rent is doubled.`;}
+ else if(b.t==='rail'){head=`<div class="tcardhead" style="background:#5d6b70">${b.n}<b>${fmt(200*S)}</b></div>`;
+  rows=`Rent — ${fmt(25*S)}<br>2 hubs — ${fmt(50*S)}<br>3 hubs — ${fmt(100*S)}<br>All 4 hubs — ${fmt(200*S)}`;
+  note='Hubs take no houses.';}
+ else if(b.t==='util'){head=`<div class="tcardhead" style="background:#5d6b70">${b.n}<b>${fmt(150*S)}</b></div>`;
+  rows=`Rent — 4× the dice<br>Both bills — 10× the dice`;
+  note='Bills take no houses.';}
+ else if(b.t==='tax'){head=`<div class="tcardhead" style="background:var(--line)">${b.n}</div>`;rows=`Pay ${fmt(b.p*S)} on landing.`;}
+ else{head=`<div class="tcardhead" style="background:var(--line)">${b.n}</div>`;rows='No rent here.';}
  const own=b.o!=null?`Held by ${players[b.o].name}${b.h?(b.h===5?' · hotel':' · houses '+b.h):''}`:(b.t==='p'||b.t==='rail'||b.t==='util')?'Unowned — you may buy it':'';
- const r=el.getBoundingClientRect();
- tcardEl.innerHTML=`<div class="tcardname">${b.n}</div><div class="tcardline">${d}</div>${own?`<div class="tcardown">${own}</div>`:''}`;
- tcardEl.style.left=Math.min(Math.max(r.left+r.width/2,190),window.innerWidth-190)+'px';
- tcardEl.style.top=Math.max(r.top+r.height/2,140)+'px';
+ tcardEl.innerHTML=head+`<div class="tcardrent">${rows}</div>`+(note?`<div class="tcardnote">${note}</div>`:'')+(own?`<div class="tcardown">${own}</div>`:'');
+ const r=tilesEl.getBoundingClientRect();
+ tcardEl.style.left=(r.left+r.width/2)+'px';tcardEl.style.top=(r.top+r.height/2)+'px';
  tcardEl.style.display='';tcardEl.classList.add('pop');
  setTimeout(()=>tcardEl.classList.remove('pop'),350);
  tcardEl.onclick=()=>{tcardEl.style.display='none';};
