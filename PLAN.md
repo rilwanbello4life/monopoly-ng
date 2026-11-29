@@ -19,12 +19,15 @@ current board is Lagos. Rules follow real Monopoly exactly; names and currency c
    well-known area of that city, ordered from cheap outskirts to expensive crown —
    district level, never streets. Colour groups are area tiers, not other states.
    (corrected 2026-11-28)
-2. The dark-blue crown is the Victoria Island axis: Ikoyi, Banana Island,
-   Victoria Island CBD — three properties.
+2. The dark-blue crown is the Victoria Island axis: Ikoyi, Banana Island —
+   two properties, exactly like Park Place + Boardwalk (corrected 2026-11-29:
+   the board must copy the original structure — see boards/REFERENCE.md).
 3. The two utilities are the local utility bills — IKEJA electricity and the
    other relevant one for the state (borehole water).
-4. Chance and Cargo cards are funny but common country/state happenings that
-   carry the same effect as the matching real Monopoly card.
+4. Chance and CDA cards are funny but common country/state happenings that
+   carry the same effect as the matching real Monopoly card. (CDA = the
+   Community Development Association meeting — the localized Community Chest;
+   renamed from "Cargo" 2026-11-29.)
 5. Currency is Naira. GO salary is the reference point: every property price is
    a ratio of it (0.30× to 2.00×), and no two properties share a price — even
    inside a colour group, where the real game's twins do. (corrected 2026-11-28:
@@ -65,8 +68,9 @@ lobby is a stated future step, not built.
 
 ## Decisions I made (not asked for — flag if wrong)
 - The lucky-seven airport doubling was removed: it broke the real ratios.
-- The green group carries two areas (Lekki, Ajah) so the ring stays 40 tiles
-  while the dark-blue axis keeps three.
+- (superseded 2026-11-29) The green group once carried two areas so dark blue
+  could have three; the user corrected this — group sizes now match the
+  original exactly (green 3, dark blue 2).
 - Card texts follow the real 16 Chance / 17 Cargo decks one-for-one in effect.
 - The first build wrongly put several states on one board; corrected to one state
   per board (see requirement 1). Colour groups are now area tiers.
@@ -107,3 +111,241 @@ prices and accepts or declines; houses on traded areas come back.
 ## Later boards
 Same engine, new BOARD table + boardId. Leaderboard keys are boardId + match
 size, so boards never collide.
+
+## The 2026-11-28 overhaul (UI/UX + missing features)
+The user asked for a full UI/UX overhaul, the missing features, and allowed a
+language change. Decision: keep JavaScript — it is the right language for a
+browser game; the problem was architecture, not language. A framework would add
+a build step against the "plain files" decision. What landed:
+
+- Architecture: ES modules. engine.js is a DOM-free Game class that emits
+  events (log/dice/card/move/state/over); ui.js subscribes and renders; ai.js
+  holds the drivers; boards are pure data (cards are {t, a} actions the engine
+  interprets). boards/index.js is the registry — a new city is one data file.
+- Real AI drivers (the old "solo vs 1–3 drivers" had none — the human played
+  every seat). They buy aggressively, build evenly with a cash buffer, propose
+  group-completing trades, and pay out of the jam on the third try.
+- Honest online: the old /pool matchmaking started a fake private game per
+  browser. Now matched players share one device as a pass & play table with a
+  handoff screen. True networked play needs a stateful server — stated future.
+- Rules completed: mortgage/redeem (half price, +10%), build/sell any owned
+  area on your turn (was: only the tile you stand on), even-build AND even-sell,
+  three doubles → jam, single GO salary (landing on Start paid twice before),
+  bankruptcy liquidates houses then mortgages, then transfers areas to the
+  creditor (or bank), card-driven busts no longer crash.
+- UI rebuilt: responsive 3-column (players | board | log) that stacks under
+  1180px; real-board look (cream tiles on felt, colour bands on the inner edge,
+  corner icons); overlay dialogs (plain divs — native <dialog> dropped after
+  showModal proved unreliable on the user's browser) for property/manage/trade/
+  leaderboard/rules/handoff; save.py sends Cache-Control: no-store;
+  flow with progress dots; colour-coded log; turn chip; toasts; keyboard dice
+  (Enter), aria-live regions, focus rings, reduced-motion support; no inline
+  onclick anywhere.
+- Tests: test/sim.mjs runs full headless games (2/3/4 drivers) and asserts
+  invariants (even builds, no houses on mortgaged tiles, dead players own
+  nothing, money finite). 600/600 clean; ~12% of games need sudden death.
+  A jsdom DOM smoke test walked the whole flow during the build (kept out of
+  the repo — it needs the jsdom install).
+
+## The 2026-11-28 polish round (user feedback on the overhaul)
+- Fixed: the flow card never actually hid — CSS display rules beat the hidden
+  attribute, so the board started underneath the flow. [hidden]{display:none
+  !important} now wins.
+- Game-start navigation: a transition screen (board name sweep + driver chips)
+  plays between "how many drivers" and the board; tap or 2.6s to reveal.
+- Money re-based on the STANDARD Monopoly table (user asked to standardize
+  before rounding to 50k): real prices/rents per group, real per-group house
+  costs (hc field, engine houseCost), income tax 200, luxury tax 100, jail 50.
+  Supersedes the GO-anchored unique-price ladder — same-group twins now share
+  prices like the real game. Banana Island is the one interpolated tile (375).
+- Cards rebuilt to the canonical 16/17 decks one-for-one in effect with
+  localized text (agbero levy = poor tax $15, generator fuel = repairs $25/$100,
+  bank error = $200, birthday = collect $50 each, street repairs = $40/$115…).
+  Utility card now pays exactly 10× the dice (tenX action).
+- 18 tokens; tokens are bigger and glide tile-to-tile on an overlay layer
+  (CSS-transitioned absolute positions); jail trips blink.
+- Board art: city wordmark + engraved rings on textured felt; flush inner-edge
+  colour bands (standard positioning); victory overlay with rotating rays;
+  intro animation; richer dice/buttons/log.
+- AI capped at one trade per turn (drivers could ping-pong trades forever —
+  found by the headless sim).
+- Language stays JavaScript/HTML: zero-install reach is what "widely played"
+  needs; if it outgrows plain files the path is Vite+TypeScript, not a new
+  language.
+
+## The 2026-11-29 round 2 (jail, axes, token life)
+- Jail = Kirikiri (real Lagos prison). Rule for future boards: real prison in
+  the state, else a real police station; engine reads jailName from board data.
+- Board data gained `axes` (per-side outer strips naming each side's axis) and
+  `jailName`; grid is 13×13 (thin outer tracks for the strips).
+- Tokens animate by kind (TOKANIM map) and carry two audio labels each
+  (token-<slug>-move / -stop); dice settle + 0.5s hold before pieces move;
+  glide at 410ms/tile.
+
+## The 2026-11-29 round 3 (originals, board room, photos)
+- Every tile and card in boards/lagos.js now carries `ref: {name, text}` — the
+  ORIGINAL Monopoly counterpart (Ikorodu→Mediterranean Avenue, agbero levy→Poor
+  Tax, Banana Island→"no original, interpolated"). Rule for future boards: fill
+  `ref` from the standard board so every state links to the source. Shown
+  dimmed on the property card and the card fly; side by side in the board room.
+- Board room: admin.html + admin.js (open /admin.html with save.py running).
+  Edit any tile name / card text (saved to content.json, merged over the board
+  at game start — source files stay the reference), upload/delete banter sounds
+  per label, upload/delete a photo per property/hub/bill.
+- Photos: images/ + images.json keyed by tile label; the property card shows
+  the photo greyed (grayscale+sepia) for the old-deed vibe.
+- save.py admin endpoints: POST /content.json, /images.json,
+  /audio/manifest.json, /file?dir=audio|images&name=… (raw upload, basename
+  sanitized + 40 MB cap), /api/delete (unlink + strip from manifests).
+- tokens.js split out of ui.js so the board room shares the token list.
+
+## The 2026-11-29 round 4 (centering, timing, real-world axes)
+- Token centering: the fan-out for multiple tokens was ±4% of the board — half
+  a tile — so pieces stopped on tile borders. Now ±1.6% (well inside a tile)
+  and the glyph is flex-centered in its box.
+- Dice→move hold raised from 0.5s to ~1.2s after the settle (1900ms from roll).
+- AXIS RULE: each colour group is one real Lagos axis and the groups ascend in
+  real-world land-value order (user asked to be able to judge "this axis is
+  pricier than that one" from life, ratios need not be exact). New grouping:
+  brown Ikorodu (Ikorodu, Oshodi) < light Mushin (Onipanu, Mushin, Agege) <
+  pink Isolo (Isolo, Mafoluku, Okota) < orange Surulere (Ajeromi, Palm Grove,
+  Surulere) < red Apapa–Ilupeju (Ilupeju, Anifowose, Apapa) < yellow Ikeja
+  (Gbagada, Adeniyi Estate, Ikeja) < green Lekki–Epe (Ajah, Lekki) < blue
+  Victoria Island (CBD, Ikoyi, Banana Island — the crown, Boardwalk slot).
+  Within each group the cheaper area comes first. Standard prices/rents per
+  slot unchanged; refs follow the slots.
+- Axis strips are now per colour group (9 cells — yellow wraps a corner), each
+  in its group's colour, labelled with its axis. Board data `axes` is keyed by
+  group. Chance cards that name an area retargeted with it (chance-apapa,
+  chance-isolo, chance-banana — manifest keys renamed).
+- Known judgement calls for the user: Ajah (300) prices above Ikeja (280)
+  because the green band is the Lekki corridor's tier; Surulere sits below
+  Apapa–Ilupeju. Swap names in the board room if you disagree.
+
+## The 2026-11-29 round 5 (master spec, axis-true areas, original structure)
+- boards/REFERENCE.md is now the MASTER SPEC (from the user's own 40-tile
+  table): exact positions, group sizes (2/3/3/3/3/3/3/2), special-space
+  positions, money table, and the localization rules. Every future city board
+  copies it — names change, structure never does.
+- Lagos rebuilt to the original structure exactly: yellow all on the top side
+  (no spill onto the right), green 3 on the right, dark blue 2 (Ikoyi=Park
+  Place, Banana Island=Boardwalk). Chance 8/23/37, Cargo 3/18/34, taxes 5/39,
+  hubs 6/16/26/36, bills 13/29 (1-indexed). Every tile now maps 1:1 to an
+  original — no interpolated tiles.
+- Axis rule enforced with real membership: each group's areas genuinely sit
+  on its axis. Ikorodu axis = Igbogbo, Agric. Mushin = Onipanu, Mushin,
+  Oke-Afa. Isolo = Isolo, Mafoluku, Okota. Surulere = Ajeromi, Palm Grove,
+  Surulere. Apapa = Festac Town, Apapa, Amuwo-Odofin. Ikeja = Ilupeju,
+  Anifowose, Ikeja (Gbagada out). Lekki–Epe = Sangotedo, Ajah, Lekki. VI axis
+  = Ikoyi, Banana Island. Oshodi is only the Interchange hub now.
+- chance-apapa → chance-amuwo (tile 24 is Amuwo-Odofin); manifest regenerated
+  (property-green-3-* added, property-blue-3-* and stale tile-go removed).
+
+## The 2026-11-29 round 6 (deed cards, auctions, animation everywhere)
+- Landing on an unowned area now opens the TITLE DEED card itself with the
+  choices inside: Buy · price, or Send to auction. The card is redesigned like
+  a real deed (centred header with group eyebrow, rent ladder, mortgage line).
+- AUCTION (real Monopoly): declining puts the property up; every live driver
+  bids in turn from half the price, +10% steps; highest when everyone else
+  passes wins and pays. No bids → bank keeps it and the decliner can't
+  re-decline (found by the sim: no-bid + still standing on it = infinite loop).
+  AI bids up to 60% of price (85% if it completes a group), else passes.
+- Timing: prompts and landing cards wait for the piece to actually arrive
+  (blockUntil = dice hold + walk), never during the glide.
+- Animations: dialogs ease in; action buttons rise in; balances flash gold up
+  / red down whenever money moves; bought tiles pop; auction banner pulses.
+- Side effect: auctions distribute skipped properties, games now finish in
+  ~375 turns (was ~450), sudden death ~18%.
+
+## The 2026-11-29 round 7 (card timing, 3D dice)
+- Chance/Cargo timing fixed: drawing a card now PAUSES the engine in phase
+  'card'. The card shows only AFTER the piece finishes counting to the tile,
+  and STAYS up until the player taps it — then resolveCard() applies the
+  effect (which may move the piece, pay, or jail). No more 1-second flash
+  before the animation. AI drivers resolve once their piece lands (pumpAI).
+- 3D dice: real CSS cubes (6 pip faces, preserve-3d). A roll spins the cube
+  two extra turns and settles with the thrown value facing you, with a
+  throw-and-bounce toss on the pair. Skin still tints the pips.
+
+## The 2026-11-29 round 8 (dice pips, auction button, change your mind)
+- Dice pips were too tiny (~7.6% of the die width — the 3×3 grid sits inside
+  12% face padding). Raised to 65% of each cell ≈ 16% of the die, the
+  proportion real dice use; vertical neighbours are one cell apart so they
+  never touch. Deeper inset shadow for the bold look.
+- The "Send to auction" button on the deed was invisible: the base
+  button.ghost is transparent with light (dark-theme) ink, but the deed body
+  is cream. Added a .cardacts button.ghost rule — dark ink on a solid cream
+  fill with a green-grey border.
+- Change your mind: clicking "Send to auction" no longer commits the auction.
+  The acts area swaps to a confirm state ("Put X up for auction? Every driver
+  bids for it.") with [← Back] and [Yes, auction it]. Back restores the
+  Buy/Auction pair; only the confirm runs game.decline(). Implemented as a
+  two-state wireCardActs(b) renderer over #card-acts.
+
+## The 2026-11-29 round 9 (auction you can join, side dock, tile art, CDA)
+- Auction you can join: the decliner is a bidder in their own auction (the
+  engine already put every live player in the order; the UI now shows the human
+  Bid/Pass when it's their call and nudges them — "you passed on this, you can
+  still win it here for less"). Lets you decline a dear area and buy it back
+  cheap when opponents are short. The round-8 confirm step still lets you back
+  out to buying BEFORE the auction starts.
+- Side dock: turn-wide actions (Manage areas, Make an offer) moved out of the
+  board centre into a #dock panel in the left column — they aren't peculiar to
+  the landing. Shows only on the human's turn when relevant, hides otherwise
+  (AI turn, auction, card, game over, piece travelling).
+- Raise money any time on your turn: legalActions now lists build/sell/
+  mortgage/redeem/trade in the 'roll' phase too (not just 'act'), so you can
+  mortgage or sell to raise cash before you roll. The action methods never
+  gated on phase, and the AI only rolls in 'roll', so nothing else shifts.
+- Tile art: Chance tiles show a bold red question mark, CDA tiles a carry bag
+  (Ghana-must-go sack as the chest stand-in). Both overridable by a photo
+  uploaded for tile-chance / tile-chest in the board room (admin now offers a
+  photo widget for chance/chest tiles).
+- Renamed the "Cargo" deck to CDA (Community Development Association meeting =
+  localized Community Chest): tile names, card-fly labels, board-room section.
+  Internal deck key stays 'chest' so refs/manifest are untouched.
+
+## The 2026-11-29 round 10 (forced property decision, come-back-to-card, dice skins)
+- Bug: you could roll again / end the turn without concluding a property you'd
+  landed on. Root cause: the deed card closed on ANY click (the old
+  `$('#dlg-card').onclick = close`), and the centre still offered Roll again /
+  End turn (and the dice were clickable) while the decision was pending.
+- Fix — a cardPending flag: while a deed is open with Buy/Auction, clicking it
+  or pressing Escape does nothing (closeDlg/closeAnyDlg/DLGS-handler all guard on
+  it). The centre's act branch, when canBuy, shows ONLY "View the deed" — no
+  End turn / Roll again. rollIfMine (dice click) also bails when canBuy. So the
+  transaction must be concluded (buy, or send→auction) before the turn moves.
+- Come back to the card: clicking the tile you're standing on now re-opens the
+  deed WITH actions (the tile onclick passes withActions when it's your turn,
+  phase act, and canBuy) — previously it always opened read-only, so the
+  Buy/Auction options were unrecoverable once the card closed.
+- Dice skins expanded from 3 to 6 (clay, gold, adinkra, jade, onyx, cowrie).
+  Each skin is a full look via CSS vars set on #dice: --die1/--die2 (body
+  gradient), --die-edge, --die-radius (edge roundness), --pip, and a texture
+  overlay (.face::after: speckle / sheen / stamp). The gear-step picker shows a
+  swatch previewing each skin.
+
+## The 2026-11-29 round 11 (watchable AI turns, celebration + billing)
+- Bug: when a driver rolled doubles it rolled again almost immediately — the
+  user never saw the throw, the walk, or the purchase/bill. Root cause: pumpAI
+  scheduled the next aiStep on a fixed 750ms timer, ignoring the animation
+  gate, so on a doubles chain the next roll fired before the dice settled and
+  the piece landed.
+- Fix: pumpAI now waits for max(blockUntil, animHold, lastDiceAt + 1900) before
+  each AI step — the dice settle (1.9s), the piece walks, and any landing action
+  (buy / bill / card) plays out first. lastDiceAt+1900 also covers a roll that
+  doesn't move the piece (failing to leave the jam), so dice animations never
+  overlap. The AI also holds to show a drawn card (animHold) before resolving.
+- animHold: a new gate timestamp bumped by flash (purchase), shake (billing),
+  glow (GO) and the AI card fly, so the AI lets each animation finish.
+- Celebration + billing visuals: a purchase fires a gold ring burst + rising 🎉
+  on the tile; every balance change now floats its amount (+₦ green / −₦ red)
+  over the player row, so a charge or payment is unmistakable.
+- Test hook window.__rollTimes records each throw; a pacing test forces doubles
+  and asserts consecutive rolls are spaced by at least the settle window.
+
+## Needs your input (updated)
+- Pass & play replaced fake online for matched players — confirm this framing,
+  or green-light a real websocket server for true multiplayer.
+- AI personality is one size (aggressive buyer/builder). Want timid/aggressive
+  driver presets to pick from?

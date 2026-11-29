@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board room — Monopoly NG management</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="admin">
+<header class="ahead">
+  <h1>🎛️ Board room</h1>
+  <span class="asub">Edit card &amp; property text, upload banter sounds and area photos. The game picks everything up on refresh.</span>
+  <nav class="anav">
+    <a href="index.html">← Back to the game</a>
+  </nav>
+</header>
+
+<div id="savebar" hidden>
+  <span id="savemsg">Unsaved text edits.</span>
+  <button id="btn-save" class="btn primary">Save content</button>
+  <button id="btn-discard" class="btn">Discard</button>
+</div>
+
+<main id="admin-main"><p class="fnote">Loading board data…</p></main>
+
+<p class="afoot">Text edits live in <code>content.json</code>; photos in <code>images.json</code> + <code>images/</code>; sounds in <code>audio/manifest.json</code> + <code>audio/</code>. Every row shows the <b>original Monopoly</b> card beside your version for comparison.</p>
+
+<script type="module" src="admin.js"></script>
+</body>
+</html>

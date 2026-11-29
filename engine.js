@@ -1,86 +1,588 @@
-/* engine: rules only. Flow, rendering and storage live in ui.js; boards in boards/*.js.
-   The engine calls log/hint/renderAll/showDice/createTokens/recordScores — those are
-   provided by ui.js, which loads after this file. */
-const S=50000; // naira per Monopoly unit: every amount lands on a multiple of 50,000
-let boardId='lagos',BOARD=BOARDS.lagos.board,CHANCE=BOARDS.lagos.chance,CHEST=BOARDS.lagos.chest;
-const PC=['#d9634e','#6fb98a','#e9c46a','#7fb3d5'];
-let players=[],cur=0,P=null,deckC=[],deckH=[],started=false,won=false,state='roll',lastRoll=0,dbl=false,turns=0;
-let flashAt=-1,glowAt=-1,shakeAt=-1;
+/* engine.js — rules only. No DOM, no globals: the UI creates a Game and subscribes
+   to events (log, dice, card, move, state, over). Boards are pure data modules.
 
-function fmt(n){const s=n<0?'-':'';const v=Math.abs(n);return v>=1e6?s+'₦'+Number((v/1e6).toFixed(2))+'m':s+'₦'+Number((v/1e3).toFixed(0))+'k';}
-function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));const t=a[i];a[i]=a[j];a[j]=t;}return a;}
-function mineCount(t){let c=0;BOARD.forEach(b=>{if(b.t===t&&b.o===cur)c++;});return c;}
-function fullGroup(b){return BOARD.filter(q=>q.g===b.g).every(q=>q.o===cur);}
-function owned(t,o){let c=0;BOARD.forEach(b=>{if(b.t===t&&b.o===o)c++;});return c;}
-function priceOf(b){return(b.p||(b.t==='rail'?200:150))*S;}
-function rentFor(i){const b=BOARD[i],o=b.o;
- if(b.t==='rail')return [25,50,100,200][owned('rail',o)-1]*S;
- if(b.t==='util')return (owned('util',o)===2?10:4)*lastRoll*S;
- return b.r[b.h||0]*(b.h===0&&BOARD.filter(q=>q.g===b.g).every(q=>q.o===o)?2:1)*S;
-}
-function totalAssets(i){let v=players[i].money;BOARD.forEach(b=>{if(b.o===i)v+=(b.p+(b.h||0)*(b.p/2))*S;});return v;}
+   Money is kept in units where GO salary = 200 units = ₦10m; 1 unit = SCALE = ₦50,000.
+   Multiply by SCALE only when displaying. */
 
-function gain(n){P.money+=n*S;log(`${P.name} takes ${fmt(n*S)}.`);}
-function pay(n){P.money-=n*S;log(`${P.name} pays ${fmt(n*S)}.`);if(P.money<0)bust();}
-function payEach(n){const c=players.filter(q=>q!==P&&!q.dead).length;P.money-=n*S*c;log(`${P.name} pays ${fmt(n*S)} to every other driver.`);if(P.money<0)bust();}
-function receiveEach(n){let got=0;players.forEach(q=>{if(q!==P&&!q.dead){q.money-=n*S;got+=n*S;if(q.money<0){q.dead=true;log(`${q.name} is bankrupt.`);}}});P.money+=got;log(`${P.name} collects ${fmt(got)}.`);}
-function payHouses(hPer,hotelPer){let h=0,t=0;BOARD.forEach(b=>{if(b.o===cur){if(b.h>=1&&b.h<=4)h+=b.h;if(b.h===5)t++;}});const amt=(hPer*h+hotelPer*t)*S;if(amt){P.money-=amt;log(`${P.name} pays ${fmt(amt)} for houses and hotels.`);if(P.money<0)bust();}}
-function gainHouses(hPer,hotelPer){let h=0,t=0;BOARD.forEach(b=>{if(b.o===cur){if(b.h>=1&&b.h<=4)h+=b.h;if(b.h===5)t++;}});const amt=(hPer*h+hotelPer*t)*S;if(amt){P.money+=amt;log(`${P.name} sells stock for ${fmt(amt)}.`);}}
-function toTile(i){P.pos=i;land();}
-function step(n){const from=P.pos;P.pos=(from+n+40)%40;if(from+n>=40){log(`Past Start: ${fmt(200*S)}.`);P.money+=200*S;glowAt=0;}}
-function toNear(kind,back){for(let k=1;k<40;k++){const i=back?(P.pos-k+40)%40:(P.pos+k)%40;if(BOARD[i].t===kind){P.pos=i;land();return;}}}
-function toNearUtil(){for(let k=1;k<40;k++){const i=(P.pos+k)%40;if(BOARD[i].t==='util'){P.pos=i;land();return;}}}
-function toNearUnowned(){for(let k=1;k<40;k++){const i=(P.pos+k)%40;if(BOARD[i].t==='p'&&BOARD[i].o==null){P.pos=i;land();return;}}}
-function toNearProp(){for(let k=1;k<40;k++){const i=(P.pos+k)%40;if(BOARD[i].t==='p'&&BOARD[i].o==null){P.pos=i;land();return;}}for(let k=1;k<40;k++){const i=(P.pos+k)%40;if(BOARD[i].t==='p'){P.pos=i;land();return;}}}
-function goJail(){P.pos=10;P.inJail=true;P.jail=0;log(`${P.name} is stuck in the traffic jam.`);}
-function freeJail(){if(P.inJail){P.inJail=false;log(`${P.name} walks out of the traffic jam.`);}}
+export const SCALE = 50000;
+export const GO_SALARY = 200;   // units
+export const JAIL_TILE = 10;
+export const JAIL_PAY = 50;     // units = ₦2.5m
+export const START_CASH = 1500; // units = ₦75m
+export const HOUSE_MAX = 5;     // 1-4 houses, 5 = hotel
 
-function land(){const b=BOARD[P.pos];
- if(b.t==='go'){log(`On Start: ${fmt(200*S)}.`);P.money+=200*S;}
- else if(b.t==='tax'){log(`${P.name} pays ${fmt(b.p*S)} to ${b.n}.`);P.money-=b.p*S;bust();}
- else if(b.t==='chance')drawCard(deckC);
- else if(b.t==='chest')drawCard(deckH);
- else if(b.t==='tojail')goJail();
- else if(b.t==='jail'||b.t==='park'){}
- else if(b.o==null){hint(`You may buy ${b.n}.`);}
- else if(b.o!==cur){const r=rentFor(P.pos)*(dbl?2:1);shakeAt=P.pos;log(`${P.name} pays ${fmt(r)} at ${b.n}. ${players[b.o].name} keeps the state.`);P.money-=r;bust();}
- dbl=false;
-}
-function drawCard(deck){const c=deck.shift();deck.push(c);cardFly(c.t);log(c.t);c.f();}
-function bust(){if(P.money<0){P.dead=true;log(`${P.name} is bankrupt.`);const alive=players.filter(q=>!q.dead);if(alive.length===1){won=true;log(`${alive[0].name} owns the board. Game over.`);recordScores();}else end();}}
-
-function canBuy(){const b=BOARD[P.pos];return(b.t==='p'||b.t==='rail'||b.t==='util')&&b.o==null&&P.money>=priceOf(b);}
-function buy(){const b=BOARD[P.pos];if(b.o==null){const c=priceOf(b);if(P.money>=c){b.o=cur;P.money-=c;flashAt=P.pos;log(`${P.name} buys ${b.n} for ${fmt(c)}.`);}}}
-function canBuild(){const b=BOARD[P.pos];if(b.t!=='p'||b.o!==cur||b.h>=5||!fullGroup(b))return false;const grp=BOARD.filter(q=>q.g===b.g);return b.h<=Math.min(...grp.map(q=>q.h||0))&&P.money>=(b.p/2)*S;}
-function build(){const b=BOARD[P.pos];if(canBuild()){const c=(b.p/2)*S;P.money-=c;b.h=(b.h||0)+1;log(`House on ${b.n} for ${fmt(c)}.`);}}
-function canSell(){const b=BOARD[P.pos];return b.t==='p'&&b.o===cur&&b.h>0;}
-function sell(){const b=BOARD[P.pos];if(canSell()){b.h--;P.money+=(b.p/4)*S;log(`A house comes back from ${b.n}.`);}}
-function leave(){if(P.inJail&&P.money>=50*S){P.money-=50*S;P.inJail=false;P.jail=0;log(`${P.name} pays ₦2.5m and walks out.`);state='roll';renderAll();}}
-
-/* trade: give property x to driver j, ask for property y from j.
-   The other driver weighs the printed prices and answers. */
-function trade(i,j,x,y){const A=BOARD[x],B=BOARD[y];if(A.o!==i||B.o!==j)return;
- const oa={o:A.o,h:A.h||0},ob={o:B.o,h:B.h||0};
- A.o=j;B.o=i;A.h=0;B.h=0;
- log(`${players[i].name} offers ${A.n} for ${B.n}.`);
- if(priceOf(B)>=priceOf(A)){log(`${players[j].name} agrees — the swap is worth it.`);}
- else{A.o=oa.o;B.o=ob.o;A.h=oa.h;B.h=ob.h;log(`${players[j].name} declines: ${B.n} is worth more than ${A.n}.`);}
+export function fmt(naira) {
+  const s = naira < 0 ? '-' : '';
+  const v = Math.abs(naira);
+  if (v >= 1e6) return s + '₦' + +(v / 1e6).toFixed(2) + 'm';
+  return s + '₦' + Math.round(v / 1e3) + 'k';
 }
 
-function roll(){const me=cur;const d1=1+Math.floor(Math.random()*6),d2=1+Math.floor(Math.random()*6),s=d1+d2;lastRoll=s;dbl=false;showDice(d1,d2);
- log(`${P.name} rolls ${d1} + ${d2} = ${s}.`);
- if(P.inJail){
-  if(d1===d2){P.inJail=false;log('Doubles: out of the traffic jam.');}
-  else{P.jail++;if(P.jail>=3){P.money-=50*S;P.inJail=false;log('Three tries: ₦2.5m to get out and walk.');}else{log(`Still stuck (${P.jail}/3).`);renderAll();return;}}
- }
- step(s);land();
- if(P.dead||won||cur!==me){renderAll();return;}
- if(d1===d2){hint('Doubles — roll again.');state='roll';}else state='after';
- renderAll();
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
 }
-function end(){turns++;
- if(turns>=1200&&!won){won=true;let best=0;players.forEach((q,i)=>{if(!q.dead&&totalAssets(i)>totalAssets(best))best=i;});log(`Sudden death after ${turns} rolls: ${players[best].name} owns the most of the board.`);recordScores();}
- do{cur=(cur+1)%players.length;}while(players[cur].dead);P=players[cur];state='roll';hint(`Your turn: ${P.name}.`);renderAll();
+
+/* Standardized labels for every tile — the keys the audio banter manifest and
+   any per-tile content hang off. Properties are numbered within their colour
+   group in board order (property-brown-1 … property-blue-3), hubs and bills
+   in board order, specials by kind. */
+export function assignLabels(board) {
+  const seen = {};
+  let hub = 0, util = 0, tax = 0;
+  board.forEach(b => {
+    if (b.t === 'p') { seen[b.g] = (seen[b.g] || 0) + 1; b.label = `property-${b.g}-${seen[b.g]}`; }
+    else if (b.t === 'rail') b.label = `hub-${++hub}`;
+    else if (b.t === 'util') b.label = `utility-${++util}`;
+    else if (b.t === 'tax') b.label = ++tax === 1 ? 'tile-tax-income' : 'tile-tax-luxury';
+    else b.label = { go: 'tile-go', jail: 'tile-jail', tojail: 'tile-tojail', park: 'tile-park', chance: 'tile-chance', chest: 'tile-chest' }[b.t];
+  });
+  return board;
 }
-function start(n){BOARD.forEach(b=>{b.o=null;b.h=0;});players=[];for(let i=0;i<n;i++){const r=roster[i]||{name:'Driver '+(i+1),token:'🚁'};players.push({name:r.name,token:r.token,pos:0,prev:0,money:1500*S,inJail:false,jail:0,dead:false});}cur=0;P=players[0];deckC=shuffle(CHANCE.slice());deckH=shuffle(CHEST.slice());started=true;won=false;turns=0;state='roll';createTokens();log('New board. ₦75m each. Buy the areas, keep the crown.');hint(`Your turn: ${players[0].name}. Tap the dice.`);renderAll();}
-function pick(id){const b=BOARDS[id];if(!b)return;boardId=id;BOARD=b.board;CHANCE=b.chance;CHEST=b.chest;log(`Playing the ${b.name} board.`);}
+
+export class Game {
+  /* players: [{name, token, ai}] — ai:true means a driver plays itself (see ai.js). */
+  constructor({ board, chance, chest, players, suddenDeath = 1200, jailName = 'jail' }) {
+    this.jailName = jailName; // each board names its own prison/police station
+    this.board = board.map(t => ({ ...t, o: null, h: 0, mortgaged: false }));
+    assignLabels(this.board); // standardized audio/content keys: property-pink-1, hub-2, tile-go…
+    this.auction = null;      // live auction after a declined property, or null
+    this.pendingCard = null;  // drawn card awaiting the player's acknowledgement
+    this.chance = shuffle(chance.slice());
+    this.chest = shuffle(chest.slice());
+    this.players = players.map(p => ({
+      ...p, pos: 0, money: START_CASH,
+      inJail: false, jailTries: 0, doubles: 0, dead: false,
+    }));
+    this.suddenDeath = suddenDeath;
+    this.cur = 0;
+    this.phase = 'roll';      // 'roll' | 'act' | 'over'
+    this.extraRoll = false;   // doubles: must roll again before ending
+    this.turns = 0;
+    this.winner = null;
+    this.lastRoll = 0;
+    this.dblRent = false;     // set by "double rent" cards for the landing they cause
+    this.tradedThisTurn = false; // AI caps at one trade per turn so drivers cannot ping-pong forever
+    this._ls = {};
+  }
+
+  /* ---------- events ---------- */
+  on(ev, fn) { (this._ls[ev] = this._ls[ev] || []).push(fn); return this; }
+  emit(ev, data) { (this._ls[ev] || []).forEach(fn => fn(data)); }
+  log(msg, kind = 'info') { this.emit('log', { msg, kind }); }
+  sfx(label) { this.emit('sfx', label); } // audio banter key — see audio/README.md
+  get P() { return this.players[this.cur]; }
+
+  /* ---------- board helpers ---------- */
+  priceOf(b) { return b.p || (b.t === 'rail' ? 200 : 150); }
+  houseCost(b) { return b.hc || this.priceOf(b) / 2; } // standard per-group house cost
+  mortgageValue(b) { return this.priceOf(b) / 2; }
+  groupOf(b) { return this.board.filter(q => q.g === b.g); }
+  ownedCount(o, type) { return this.board.filter(b => b.t === type && b.o === o).length; }
+  groupComplete(b, o) { return this.groupOf(b).every(q => q.o === o); }
+  groupUnmortgaged(b, o) { return this.groupOf(b).every(q => q.o === o && !q.mortgaged); }
+
+  rentFor(i) {
+    const b = this.board[i], o = b.o;
+    if (o == null || b.mortgaged) return 0;
+    if (b.t === 'rail') return [25, 50, 100, 200][this.ownedCount(o, 'rail') - 1];
+    if (b.t === 'util') return (this.ownedCount(o, 'util') === 2 ? 10 : 4) * this.lastRoll;
+    const base = b.r[b.h || 0];
+    return (b.h || 0) === 0 && this.groupUnmortgaged(b, o) ? base * 2 : base;
+  }
+
+  totalAssets(pi) {
+    let v = this.players[pi].money;
+    this.board.forEach(b => {
+      if (b.o === pi) v += this.priceOf(b) + (b.h || 0) * this.houseCost(b) - (b.mortgaged ? this.mortgageValue(b) : 0);
+    });
+    return v;
+  }
+
+  /* ---------- movement ---------- */
+  salary() {
+    this.P.money += GO_SALARY;
+    this.log(`${this.P.name} collects ${fmt(GO_SALARY * SCALE)} salary at Start.`, 'gain');
+    this.emit('glow', 0);
+    this.sfx('pass-go');
+  }
+
+  advance(n) {
+    const p = this.P, from = p.pos;
+    p.pos = ((from + n) % 40 + 40) % 40;
+    if (n > 0 && from + n >= 40) this.salary();
+    this.emit('move', { pi: this.cur, to: p.pos });
+    this.land();
+  }
+
+  advanceTo(i) { // forward card move; collects salary when passing Start
+    const p = this.P;
+    if (i < p.pos) this.salary();
+    p.pos = i;
+    this.emit('move', { pi: this.cur, to: i });
+    this.land();
+  }
+
+  goJail() {
+    const p = this.P;
+    p.pos = JAIL_TILE; p.inJail = true; p.jailTries = 0; p.doubles = 0;
+    this.emit('move', { pi: this.cur, to: JAIL_TILE, jump: true });
+    this.log(`${p.name} is stuck in ${this.jailName}.`, 'bad');
+    this.sfx('go-jail');
+  }
+
+  freeJail() {
+    const p = this.P;
+    if (p.inJail) { p.inJail = false; p.jailTries = 0; this.log(`${p.name} walks out of ${this.jailName}.`, 'gain'); this.sfx('jail-out'); }
+  }
+
+  payJail() { // only before rolling, only from jail
+    const p = this.P;
+    if (this.phase !== 'roll' || !p.inJail) return;
+    this.charge(p, JAIL_PAY, null, `${p.name} pays ${fmt(JAIL_PAY * SCALE)} and walks out.`);
+    if (!p.dead) { p.inJail = false; p.jailTries = 0; this.sfx('jail-out'); }
+    this.emit('state');
+  }
+
+  /* ---------- landing ---------- */
+  land() {
+    const p = this.P, b = this.board[p.pos];
+    this.dblRent = this.pendingDbl || false; this.pendingDbl = false;
+    const tenX = this.pendingTenX && b.t === 'util'; this.pendingTenX = false;
+    if (b.t === 'go') this.log(`${p.name} lands on Start.`);
+    else if (b.t === 'tax') { this.sfx('tax'); this.charge(p, b.p, null, `${p.name} pays ${fmt(b.p * SCALE)} to ${b.n}.`); }
+    else if (b.t === 'chance') this.drawCard(this.chance);
+    else if (b.t === 'chest') this.drawCard(this.chest);
+    else if (b.t === 'tojail') this.goJail();
+    else if (b.t === 'jail' || b.t === 'park') this.log(`${p.name} rests at ${b.n}.`);
+    else if (b.o == null) { this.log(`${b.n} is unowned — you may buy it.`); this.sfx(b.label + '-arrive'); }
+    else if (b.o !== this.cur) {
+      let r = tenX ? 10 * this.lastRoll : this.rentFor(p.pos);
+      if (this.dblRent) r *= 2;
+      if (r > 0) {
+        this.emit('shake', p.pos);
+        this.sfx(b.label + '-rent');
+        this.charge(p, r, b.o, `${p.name} pays ${fmt(r * SCALE)} rent at ${b.n} — ${this.players[b.o].name} keeps the state.`);
+      }
+    }
+    this.dblRent = false;
+  }
+
+  /* ---------- cards ---------- */
+  /* Drawing a card PAUSES the game in phase 'card': the UI shows the card
+     after the piece lands and keeps it up until the player acknowledges —
+     then resolveCard() applies the effect. */
+  drawCard(deck) {
+    const c = deck.shift(); deck.push(c);
+    this.pendingCard = { c, deck: deck === this.chance ? 'chance' : 'cargo' };
+    this.phase = 'card';
+    this.emit('card', { text: c.t, deck: this.pendingCard.deck, ref: c.ref, id: c.id });
+    if (c.id) this.sfx(c.id);
+    this.log(c.t, 'card');
+    this.emit('state');
+  }
+  resolveCard() {
+    if (this.phase !== 'card' || !this.pendingCard) return;
+    const { c } = this.pendingCard;
+    this.pendingCard = null;
+    this.phase = 'act';
+    this.applyCard(c.a); // may move (another land, maybe another card) or jail/end the turn
+    this.emit('state');
+  }
+
+  applyCard(a) {
+    const p = this.P;
+    switch (a.k) {
+      case 'advanceTo': this.advanceTo(a.tile); break;
+      case 'advance': this.advance(a.n); break;
+      case 'jail': this.goJail(); break;
+      case 'freeJail': this.freeJail(); break;
+      case 'gain': p.money += a.n; this.log(`${p.name} takes ${fmt(a.n * SCALE)}.`, 'gain'); break;
+      case 'pay': this.charge(p, a.n, null, `${p.name} pays ${fmt(a.n * SCALE)}.`); break;
+      case 'payEach': {
+        const alive = this.players.filter(q => q !== p && !q.dead).length;
+        this.charge(p, a.n * alive, null, `${p.name} pays ${fmt(a.n * SCALE)} to every other driver.`);
+        if (!p.dead) this.players.forEach(q => { if (q !== p && !q.dead) { q.money += a.n; this.checkBust(q, this.cur); } });
+        break;
+      }
+      case 'receiveEach': {
+        let got = 0;
+        this.players.forEach(q => {
+          if (q !== p && !q.dead) {
+            q.money -= a.n; got += a.n;
+            this.log(`${q.name} pays ${fmt(a.n * SCALE)} to ${p.name}.`, 'loss');
+            this.checkBust(q, this.cur);
+          }
+        });
+        p.money += got;
+        break;
+      }
+      case 'payHouses': case 'gainHouses': {
+        let h = 0, t = 0;
+        this.board.forEach(b => { if (b.o === this.cur) { if (b.h >= 1 && b.h <= 4) h += b.h; if (b.h === 5) t++; } });
+        const amt = (a.house * h + a.hotel * t);
+        if (a.k === 'payHouses') this.charge(p, amt, null, `${p.name} pays ${fmt(amt * SCALE)} for houses and hotels.`);
+        else if (amt) { p.money += amt; this.log(`${p.name} sells stock for ${fmt(amt * SCALE)}.`, 'gain'); }
+        break;
+      }
+      case 'payPerOwned': {
+        const amt = a.each * this.ownedCount(this.cur, a.type);
+        if (amt) this.charge(p, amt, null, `${p.name} pays ${fmt(amt * SCALE)} (${a.each > 0 ? fmt(a.each * SCALE) + ' each' : ''}).`);
+        break;
+      }
+      case 'nearest': {
+        this.pendingDbl = !!a.dbl;
+        this.pendingTenX = !!a.tenX;
+        const find = pred => { for (let k = 1; k < 40; k++) { const i = (p.pos + k) % 40; if (pred(this.board[i])) return i; } return -1; };
+        let i = -1;
+        if (a.type === 'rail' || a.type === 'util') i = find(b => b.t === a.type);
+        else if (a.unownedFirst) {
+          i = find(b => b.t === 'p' && b.o == null);
+          if (i < 0 && !a.noFallback) i = find(b => b.t === 'p');
+          if (i < 0) { this.pendingDbl = false; this.pendingTenX = false; return; } // nothing on the board
+        }
+        if (i >= 0) this.advanceTo(i);
+        break;
+      }
+    }
+  }
+
+  /* ---------- money, liquidation, bankruptcy ---------- */
+  charge(p, amount, creditor, msg) {
+    if (amount <= 0) return;
+    if (p.money < amount) this.liquidate(p, amount);
+    if (p.money >= amount) {
+      p.money -= amount;
+      if (creditor != null) this.players[creditor].money += amount;
+      if (msg) this.log(msg, 'loss');
+    } else {
+      if (msg) this.log(msg, 'loss');
+      this.bankrupt(p, creditor);
+    }
+    this.emit('state');
+  }
+
+  checkBust(p, creditor) {
+    if (p.money < 0) {
+      this.liquidate(p, -p.money);
+      if (p.money < 0) this.bankrupt(p, creditor);
+    }
+  }
+
+  /* Sell houses (even, from the richest group) then mortgage until `need` is covered. */
+  liquidate(p, need) {
+    const pi = this.players.indexOf(p);
+    while (p.money < need) {
+      const withHouses = this.board.filter(b => b.o === pi && b.h > 0);
+      if (withHouses.length) {
+        const maxH = Math.max(...withHouses.map(b => b.h));
+        const b = withHouses.filter(q => q.h === maxH).sort((x, y) => y.p - x.p)[0];
+        b.h--; p.money += this.houseCost(b) / 2;
+        this.log(`${p.name} sells a house at ${b.n} for ${fmt(this.houseCost(b) / 2 * SCALE)}.`, 'loss');
+        continue;
+      }
+      const unmortgaged = this.board.filter(b => this.canMortgageAt(this.board.indexOf(b), pi));
+      if (!unmortgaged.length) break;
+      const b = unmortgaged.sort((x, y) => x.p - y.p)[0];
+      b.mortgaged = true; p.money += this.mortgageValue(b);
+      this.log(`${p.name} mortgages ${b.n} for ${fmt(this.mortgageValue(b) * SCALE)}.`, 'loss');
+    }
+  }
+
+  bankrupt(p, creditor) {
+    if (p.dead) return;
+    p.dead = true;
+    const pi = this.players.indexOf(p);
+    this.board.forEach(b => {
+      if (b.o !== pi) return;
+      b.h = 0; // houses go back to the bank
+      if (creditor != null) b.o = creditor;
+      else { b.o = null; b.mortgaged = false; }
+    });
+    this.sfx('bust');
+    this.log(`${p.name} is bankrupt — ${creditor != null ? this.players[creditor].name + ' takes the areas.' : 'the bank takes the areas.'}`, 'bad');
+    const alive = this.players.filter(q => !q.dead);
+    if (alive.length <= 1) this.finish(alive[0] ? this.players.indexOf(alive[0]) : null, 'bankruptcy');
+  }
+
+  /* ---------- turn actions ---------- */
+  canBuy() {
+    const b = this.board[this.P.pos];
+    if (this.declinedAt === this.P.pos && this.declinedBy === this.cur) return false; // already passed on it this turn
+    return this.phase === 'act' && (b.t === 'p' || b.t === 'rail' || b.t === 'util') && b.o == null;
+  }
+  buy() {
+    if (!this.canBuy()) return;
+    const b = this.board[this.P.pos], c = this.priceOf(b);
+    if (this.P.money < c) { this.log(`${this.P.name} cannot afford ${b.n}.`, 'bad'); return; }
+    b.o = this.cur; this.P.money -= c;
+    this.emit('flash', this.P.pos);
+    this.sfx('buy');
+    this.log(`${this.P.name} buys ${b.n} for ${fmt(c * SCALE)}.`, 'gain');
+    this.emit('state');
+  }
+
+  /* ---------- auction: decline a property and the block bids on it ---------- */
+  decline() {
+    if (!this.canBuy()) return;
+    const b = this.board[this.P.pos];
+    this.auction = {
+      tile: this.P.pos, high: 0, highBy: null, passed: new Set(),
+      order: this.players.map((q, i) => i).filter(i => !this.players[i].dead), idx: 0,
+    };
+    this.phase = 'auction';
+    this.declinedAt = this.P.pos; this.declinedBy = this.cur; // no re-declining after a no-bid
+    this.sfx('auction');
+    this.log(`${this.P.name} passes on ${b.n} — it goes to auction.`, 'info');
+    this.emit('state');
+  }
+  auctionBidder() { return this.auction ? this.auction.order[this.auction.idx] : null; }
+  minBid() {
+    const price = this.priceOf(this.board[this.auction.tile]);
+    return this.auction.high === 0
+      ? Math.max(1, Math.round(price / 2))
+      : this.auction.high + Math.max(1, Math.round(price / 10));
+  }
+  auctionBid() {
+    const au = this.auction; if (!au) return;
+    const pi = this.auctionBidder(), bid = this.minBid();
+    if (this.players[pi].money < bid) { this.auctionPass(); return; }
+    au.high = bid; au.highBy = pi;
+    this.log(`${this.players[pi].name} bids ${fmt(bid * SCALE)} for ${this.board[au.tile].n}.`, 'info');
+    this.auctionNext();
+  }
+  auctionPass() {
+    const au = this.auction; if (!au) return;
+    au.passed.add(this.auctionBidder());
+    this.auctionNext();
+  }
+  auctionNext() {
+    const au = this.auction;
+    const live = au.order.filter(i => !au.passed.has(i));
+    if (!live.length || (live.length === 1 && live[0] === au.highBy)) return this.auctionEnd();
+    do { au.idx = (au.idx + 1) % au.order.length; } while (au.passed.has(au.order[au.idx]));
+    this.emit('state');
+  }
+  auctionEnd() {
+    const au = this.auction, b = this.board[au.tile];
+    this.phase = 'act';
+    this.auction = null;
+    if (au.highBy != null) {
+      b.o = au.highBy;
+      this.players[au.highBy].money -= au.high;
+      this.emit('flash', au.tile);
+      this.sfx('buy');
+      this.log(`${this.players[au.highBy].name} wins ${b.n} at auction for ${fmt(au.high * SCALE)}.`, 'gain');
+    } else {
+      this.log(`No bids on ${b.n} — it stays with the bank.`, 'info');
+    }
+    this.emit('state');
+  }
+
+  canBuildAt(i) {
+    const b = this.board[i];
+    if (b.t !== 'p' || b.o !== this.cur || b.mortgaged || (b.h || 0) >= HOUSE_MAX) return false;
+    if (!this.groupUnmortgaged(b, this.cur)) return false;
+    const minH = Math.min(...this.groupOf(b).map(q => q.h || 0));
+    return (b.h || 0) === minH && this.P.money >= this.houseCost(b);
+  }
+  build(i) {
+    if (!this.canBuildAt(i)) return;
+    const b = this.board[i], c = this.houseCost(b);
+    this.P.money -= c; b.h = (b.h || 0) + 1;
+    this.sfx(b.h === HOUSE_MAX ? 'hotel' : 'build');
+    this.log(b.h === HOUSE_MAX ? `Hotel on ${b.n} for ${fmt(c * SCALE)}.` : `House on ${b.n} for ${fmt(c * SCALE)}.`, 'gain');
+    this.emit('state');
+  }
+
+  canSellAt(i) {
+    const b = this.board[i];
+    if (b.t !== 'p' || b.o !== this.cur || !(b.h > 0)) return false;
+    const maxH = Math.max(...this.groupOf(b).map(q => q.h || 0));
+    return (b.h || 0) === maxH; // even-sell: only from the most developed
+  }
+  sellHouse(i) {
+    if (!this.canSellAt(i)) return;
+    const b = this.board[i];
+    b.h--; this.P.money += this.houseCost(b) / 2;
+    this.log(`A house comes back from ${b.n} for ${fmt(this.houseCost(b) / 2 * SCALE)}.`);
+    this.emit('state');
+  }
+
+  canMortgageAt(i, owner = this.cur) {
+    const b = this.board[i];
+    return b.o === owner && !b.mortgaged && !(b.h > 0) && !this.groupOf(b).some(q => q.h > 0);
+  }
+  mortgage(i) {
+    if (!this.canMortgageAt(i)) return;
+    const b = this.board[i];
+    b.mortgaged = true; this.P.money += this.mortgageValue(b);
+    this.log(`${this.P.name} mortgages ${b.n} for ${fmt(this.mortgageValue(b) * SCALE)}.`, 'loss');
+    this.emit('state');
+  }
+  canUnmortgageAt(i) {
+    const b = this.board[i];
+    return b.o === this.cur && b.mortgaged && this.P.money >= this.mortgageValue(b) * 1.1;
+  }
+  unmortgage(i) {
+    if (!this.canUnmortgageAt(i)) return;
+    const b = this.board[i], c = this.mortgageValue(b) * 1.1;
+    this.P.money -= c; b.mortgaged = false;
+    this.log(`${this.P.name} redeems ${b.n} for ${fmt(c * SCALE)}.`);
+    this.emit('state');
+  }
+
+  /* ---------- trading ----------
+     Driver i offers property x (theirs) for driver j's property y.
+     j accepts when what it receives is worth at least what it gives up,
+     counting group completion. Houses on traded areas go back to the bank
+     at half price to their builder. */
+  tradeValue(i, propIdx) {
+    const b = this.board[propIdx];
+    let v = this.priceOf(b);
+    if (b.t === 'p' && this.groupOf(b).filter(q => q.o === i).length === this.groupOf(b).length - 1) v *= 1.5;
+    return v;
+  }
+  proposeTrade(i, j, x, y) {
+    const A = this.board[x], B = this.board[y];
+    if (A.o !== i || B.o !== j || this.players[j].dead) return { ok: false, why: 'That trade is not possible.' };
+    const gives = this.tradeValue(j, x), gets = this.tradeValue(j, y);
+    if (gets < gives) { this.sfx('trade-decline'); return { ok: false, why: `${this.players[j].name} declines: ${B.n} is worth more to them than ${A.n}.` }; }
+    if (A.h) { this.players[i].money += this.houseCost(A) / 2; A.h = 0; }
+    if (B.h) { this.players[j].money += this.houseCost(B) / 2; B.h = 0; }
+    A.o = j; B.o = i;
+    this.tradedThisTurn = true;
+    this.sfx('trade-accept');
+    this.log(`${this.players[i].name} trades ${A.n} for ${B.n}. ${this.players[j].name} agrees.`, 'gain');
+    this.emit('state');
+    return { ok: true };
+  }
+
+  /* ---------- turn flow ---------- */
+  roll() {
+    // allowed in 'roll', or in 'act' when doubles oblige a second roll
+    if (this.winner != null) return;
+    if (this.phase !== 'roll' && !(this.phase === 'act' && this.extraRoll)) return;
+    this.extraRoll = false;
+    const p = this.P;
+    const d1 = 1 + Math.floor(Math.random() * 6), d2 = 1 + Math.floor(Math.random() * 6);
+    const s = d1 + d2;
+    this.lastRoll = s;
+    this.emit('dice', { d1, d2 });
+    this.log(`${p.name} rolls ${d1} + ${d2} = ${s}.`);
+
+    if (p.inJail) {
+      if (d1 === d2) { p.inJail = false; p.jailTries = 0; this.sfx('jail-out'); this.log(`Doubles — out of ${this.jailName}.`, 'gain'); }
+      else {
+        p.jailTries++;
+        this.sfx('jail-stuck');
+        if (p.jailTries >= 3) {
+          this.charge(p, JAIL_PAY, null, `Three tries: ${p.name} pays ${fmt(JAIL_PAY * SCALE)} and walks.`);
+          if (p.dead) { this.endTurn(); return; }
+          p.inJail = false; p.jailTries = 0;
+        } else {
+          this.log(`Still stuck (${p.jailTries}/3).`);
+          this.endTurn();
+          return;
+        }
+      }
+    }
+
+    const dbl = d1 === d2;
+    if (dbl) {
+      p.doubles++;
+      if (p.doubles === 3) {
+        this.log(`Third double in a row — straight to ${this.jailName}.`, 'bad');
+        this.goJail();
+        this.extraRoll = false;
+        this.endTurn();
+        return;
+      }
+    } else p.doubles = 0;
+
+    const wasJail = p.inJail;
+    this.advance(s);
+    if (this.winner != null) { this.emit('state'); return; }
+    // bust or sent to the jam mid-move: the turn is over, doubles chain or not
+    if (p.dead || (p.inJail && !wasJail)) { this.extraRoll = false; this.endTurn(); return; }
+    this.phase = 'act';
+    this.extraRoll = dbl;
+    if (dbl) { this.sfx('doubles'); this.log('Doubles — roll again after your business.'); }
+    this.emit('state');
+  }
+
+  endTurn() {
+    if (this.winner != null) return;
+    if (this.extraRoll) return; // doubles: you must roll again
+    this.turns++;
+    if (this.turns >= this.suddenDeath) {
+      let best = 0;
+      this.players.forEach((q, i) => { if (!q.dead && this.totalAssets(i) > this.totalAssets(best)) best = i; });
+      this.finish(best, 'sudden death');
+      return;
+    }
+    this.doNext();
+  }
+
+  doNext() {
+    if (this.winner != null) return;
+    do { this.cur = (this.cur + 1) % this.players.length; } while (this.players[this.cur].dead);
+    this.P.doubles = 0;
+    this.tradedThisTurn = false;
+    this.declinedAt = null; this.declinedBy = null;
+    this.phase = 'roll';
+    this.extraRoll = false;
+    this.emit('turn', { pi: this.cur });
+    this.emit('state');
+  }
+
+  finish(pi, how) {
+    if (this.winner != null) return;
+    this.winner = pi;
+    this.phase = 'over';
+    if (pi != null) this.sfx('win');
+    if (pi != null) this.log(`${this.players[pi].name} owns the board (${how}). Game over.`, 'gain');
+    else this.log(`The board ends with no owner (${how}).`, 'bad');
+    this.emit('over', { winner: pi, how });
+    this.emit('state');
+  }
+
+  /* What the current driver may do right now — the UI and the AI both read this. */
+  legalActions() {
+    const p = this.P, pi = this.cur;
+    const a = { roll: false, payJail: false, buy: false, end: false, extraRoll: false,
+                build: [], sell: [], mortgage: [], unmortgage: [], trade: false };
+    if (this.winner != null) return a;
+    if (this.phase === 'auction') {
+      a.auction = { bidder: this.auctionBidder(), bid: this.minBid(),
+                    high: this.auction.high, highBy: this.auction.highBy, tile: this.auction.tile };
+      return a;
+    }
+    if (this.phase === 'card') return a; // the card dialog is the only interaction
+    a.extraRoll = this.extraRoll;
+    if (this.phase === 'roll') {
+      a.roll = true;
+      a.payJail = p.inJail && p.money >= JAIL_PAY;
+    } else if (this.phase === 'act') {
+      a.roll = this.extraRoll;
+      a.buy = this.canBuy();
+      a.end = !this.extraRoll;
+    }
+    /* Managing holdings and making offers belong to the whole turn, not the
+       landing — you can raise money (mortgage/sell) or trade before you roll. */
+    if (this.phase === 'roll' || this.phase === 'act') {
+      this.board.forEach((b, i) => {
+        if (this.canBuildAt(i)) a.build.push(i);
+        if (this.canSellAt(i)) a.sell.push(i);
+        if (this.canMortgageAt(i)) a.mortgage.push(i);
+        if (this.canUnmortgageAt(i)) a.unmortgage.push(i);
+      });
+      const others = this.players.some((q, j) => j !== pi && !q.dead && this.board.some(b => b.o === j));
+      a.trade = this.board.some(b => b.o === pi) && others;
+    }
+    return a;
+  }
+}

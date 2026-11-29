@@ -2,23 +2,148 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nigerian Monopoly — Lagos</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<h1>Nigerian Monopoly</h1>
-<div id="flow" class="flow"></div>
-<div class="wrap" id="stage">
-<div class="tiles"><div class="tlayer"></div></div>
-<div class="centre"><h2 id="ct"></h2><p id="cs"></p><div id="dice"></div><div id="cardfly"></div><div id="actions"></div></div>
+
+<header id="topbar" hidden>
+  <span class="brand">Nigerian Monopoly</span>
+  <span id="turnchip" aria-live="polite"></span>
+  <span class="spacer"></span>
+  <button id="btn-sound" class="ghost" aria-label="Toggle sound">🔊</button>
+  <button id="btn-board" class="ghost">🏆 Leaderboard</button>
+  <button id="btn-rules" class="ghost">? Rules</button>
+</header>
+
+<main id="app">
+
+  <!-- flow: one centered card at a time; the board stays hidden until play -->
+  <section id="screen-flow">
+    <div id="flowcard" class="flowcard" role="dialog" aria-label="Game setup"></div>
+  </section>
+
+  <!-- game: players | board | log -->
+  <section id="screen-game" hidden>
+    <aside id="left">
+      <h3>Drivers</h3>
+      <div id="players"></div>
+      <div id="holdings"></div>
+      <div id="dock" hidden></div>
+    </aside>
+
+    <div id="boardwrap">
+      <div id="board" role="group" aria-label="Monopoly board"></div>
+      <div id="boardart" aria-hidden="true"><span id="artword"></span><i class="ring"></i><i class="ring r2"></i></div>
+      <div id="toklayer" aria-hidden="true"></div>
+      <div id="cardfly" aria-hidden="true"></div>
+      <div id="centre">
+        <p id="prompt" aria-live="polite"></p>
+        <div id="dice" role="button" tabindex="0" aria-label="Dice — click to roll"></div>
+        <div id="actions"></div>
+      </div>
+    </div>
+
+    <aside id="right">
+      <h3>Game log</h3>
+      <div id="log" aria-live="polite"></div>
+    </aside>
+  </section>
+</main>
+
+<!-- overlays: plain divs, no native <dialog> — works in every browser -->
+<div id="dlg-card" class="dlg" hidden role="dialog" aria-label="Property card">
+  <div class="dlgbox cardbox">
+    <div class="tcardhead" id="card-head"></div>
+    <div id="card-body"></div>
+  </div>
 </div>
-<div id="log" class="log"></div>
-<div id="panel" class="panel"></div>
-<div id="hint"></div>
-<div id="trade" class="trade"></div>
-<div id="tcard" class="tcard" style="display:none"></div>
-<script src="boards/lagos.js"></script>
-<script src="engine.js"></script>
-<script src="ui.js"></script>
+
+<div id="dlg-auction" class="dlg" hidden role="dialog" aria-label="Auction">
+  <div class="dlgbox auctionbox">
+    <div class="aucbanner">🔨 Auction</div>
+    <div id="auc-body"></div>
+  </div>
+</div>
+
+<div id="dlg-cardfly" class="dlg" hidden role="dialog" aria-label="Card drawn">
+  <div class="dlgbox flybox" id="cardfly-box"></div>
+</div>
+
+<div id="dlg-manage" class="dlg" hidden role="dialog" aria-label="Manage your areas">
+  <div class="dlgbox">
+    <h2>Manage your areas</h2>
+    <div id="manage-body"></div>
+    <div class="dlgfoot"><button class="ghost" data-close>Done</button></div>
+  </div>
+</div>
+
+<div id="dlg-trade" class="dlg" hidden role="dialog" aria-label="Trade">
+  <div class="dlgbox">
+    <h2>Trade</h2>
+    <div id="trade-body"></div>
+  </div>
+</div>
+
+<div id="dlg-board" class="dlg" hidden role="dialog" aria-label="Leaderboard">
+  <div class="dlgbox">
+    <h2>Leaderboard</h2>
+    <div id="board-body"></div>
+    <div class="dlgfoot"><button class="ghost" data-close>Close</button></div>
+  </div>
+</div>
+
+<div id="dlg-handoff" class="dlg" hidden role="dialog" aria-label="Pass the device">
+  <div class="dlgbox handoff">
+    <p class="fnote">Pass the device to</p>
+    <div class="handoff-big"><span id="handoff-token"></span><span id="handoff-name"></span></div>
+    <button class="go big" id="handoff-ready">I'm ready</button>
+  </div>
+</div>
+
+<div id="dlg-rules" class="dlg" hidden role="dialog" aria-label="Rules">
+  <div class="dlgbox">
+  <h2>House rules, briefly</h2>
+  <ul class="rules">
+    <li>Every property is an area of the chosen city; the dark-blue crown is the Victoria Island axis.</li>
+    <li>GO salary ₦10m · start ₦75m · all amounts land on ₦50,000 steps.</li>
+    <li>Land on an unowned area → its deed card opens: <b>Buy</b> it, or <b>Send to auction</b> — then the whole block bids and the highest payer wins it.</li>
+    <li>Own a full colour group → base rent doubles; then build houses evenly, four houses become a hotel.</li>
+    <li>Build, sell, mortgage and redeem any time on your turn from <b>Manage areas</b>.</li>
+    <li>Mortgage value is half the price; redeeming costs +10%. Mortgaged areas collect no rent.</li>
+    <li>Short on rent? The game sells houses and mortgages for you before you go under.</li>
+    <li>Three doubles in a row → straight to Kirikiri (Lagos's real prison). Three failed tries → pay ₦2.5m and walk.</li>
+    <li>Trade one area for one area; the other driver accepts when the swap is worth it to them.</li>
+    <li>After 1,200 turns, sudden death: the driver owning the most of the board wins.</li>
+  </ul>
+  <div class="dlgfoot"><button class="ghost" data-close>Close</button></div>
+  </div>
+</div>
+
+<!-- game-start transition: board name + players, then the board is revealed -->
+<div id="dlg-intro" class="dlg intro" hidden>
+  <div class="intro-inner">
+    <div class="intro-board" id="intro-board"></div>
+    <div class="intro-sub">the board is set —</div>
+    <div class="intro-players" id="intro-players"></div>
+    <div class="intro-go" id="intro-go">tap to begin</div>
+  </div>
+</div>
+
+<!-- victory -->
+<div id="dlg-win" class="dlg" hidden role="dialog" aria-label="Game over">
+  <div class="dlgbox winbox">
+    <div class="win-rays" aria-hidden="true"></div>
+    <div class="win-trophy">🏆</div>
+    <h2 id="win-name"></h2>
+    <p class="fnote" id="win-score"></p>
+    <div class="dlgfoot"><button class="go big" id="win-again">Play again</button></div>
+  </div>
+</div>
+
+<div id="toast" role="status"></div>
+
+<script type="module" src="ui.js"></script>
 </body>
 </html>
