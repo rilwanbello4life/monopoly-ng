@@ -73,6 +73,19 @@ export class Game {
   on(ev, fn) { (this._ls[ev] = this._ls[ev] || []).push(fn); return this; }
   emit(ev, data) { (this._ls[ev] || []).forEach(fn => fn(data)); }
   log(msg, kind = 'info') { this.emit('log', { msg, kind }); }
+  /* Structured cue for the UI's action feed: who did what, and which tile(s)
+     should react. `text` is the short banner headline (no actor name — the UI
+     prints it beside their token); the log keeps the full sentence. `tiles`
+     lists areas changing hands at once (bankruptcy). */
+  act(kind, pi, text, tile = null, tile2 = null, tiles = null) { this.emit('action', { kind, pi, text, tile, tile2, tiles }); }
+  /* Every money movement in the game, so the UI can fly a labelled coin:
+     token → token between drivers (rent, pay-each), or token ↔ tile for
+     dealings with the bank anchored to a place — paying tax or buying/building
+     at an area (coin flies to it), salary from Start, selling or mortgaging
+     (coin flies from it). A null side is the bank; its leg rides on the tile,
+     or — with no tile, as for card money — on the deck at the board's centre,
+     where the card was just shown. */
+  transfer(from, to, amount, fromTile = null, toTile = null) { this.emit('transfer', { from, to, amount, fromTile, toTile }); }
   sfx(label) { this.emit('sfx', label); } // audio banter key — see audio/README.md
   get P() { return this.players[this.cur]; }
 
@@ -106,6 +119,8 @@ export class Game {
   salary() {
     this.P.money += GO_SALARY;
     this.log(`${this.P.name} collects ${fmt(GO_SALARY * SCALE)} salary at Start.`, 'gain');
+    this.act('gain', this.cur, `collects ${fmt(GO_SALARY * SCALE)} salary`, 0);
+    this.transfer(null, this.cur, GO_SALARY, 0);
     this.emit('glow', 0);
     this.sfx('pass-go');
   }
@@ -131,19 +146,20 @@ export class Game {
     p.pos = JAIL_TILE; p.inJail = true; p.jailTries = 0; p.doubles = 0;
     this.emit('move', { pi: this.cur, to: JAIL_TILE, jump: true });
     this.log(`${p.name} is stuck in ${this.jailName}.`, 'bad');
+    this.act('jail', this.cur, `rides to ${this.jailName}`, JAIL_TILE);
     this.sfx('go-jail');
   }
 
   freeJail() {
     const p = this.P;
-    if (p.inJail) { p.inJail = false; p.jailTries = 0; this.log(`${p.name} walks out of ${this.jailName}.`, 'gain'); this.sfx('jail-out'); }
+    if (p.inJail) { p.inJail = false; p.jailTries = 0; this.act('free', this.cur, `walks out of ${this.jailName}`, JAIL_TILE); this.log(`${p.name} walks out of ${this.jailName}.`, 'gain'); this.sfx('jail-out'); }
   }
 
   payJail() { // only before rolling, only from jail
     const p = this.P;
     if (this.phase !== 'roll' || !p.inJail) return;
     this.charge(p, JAIL_PAY, null, `${p.name} pays ${fmt(JAIL_PAY * SCALE)} and walks out.`);
-    if (!p.dead) { p.inJail = false; p.jailTries = 0; this.sfx('jail-out'); }
+    if (!p.dead) { p.inJail = false; p.jailTries = 0; this.transfer(this.cur, null, JAIL_PAY, null, JAIL_TILE); this.act('free', this.cur, `pays the way out of ${this.jailName}`, JAIL_TILE); this.sfx('jail-out'); }
     this.emit('state');
   }
 
@@ -153,7 +169,12 @@ export class Game {
     this.dblRent = this.pendingDbl || false; this.pendingDbl = false;
     const tenX = this.pendingTenX && b.t === 'util'; this.pendingTenX = false;
     if (b.t === 'go') this.log(`${p.name} lands on Start.`);
-    else if (b.t === 'tax') { this.sfx('tax'); this.charge(p, b.p, null, `${p.name} pays ${fmt(b.p * SCALE)} to ${b.n}.`); }
+    else if (b.t === 'tax') {
+      this.sfx('tax');
+      this.act('tax', this.cur, `pays ${fmt(b.p * SCALE)} to ${b.n}`, p.pos);
+      this.transfer(this.cur, null, b.p, null, p.pos);
+      this.charge(p, b.p, null, `${p.name} pays ${fmt(b.p * SCALE)} to ${b.n}.`);
+    }
     else if (b.t === 'chance') this.drawCard(this.chance);
     else if (b.t === 'chest') this.drawCard(this.chest);
     else if (b.t === 'tojail') this.goJail();
@@ -164,6 +185,7 @@ export class Game {
       if (this.dblRent) r *= 2;
       if (r > 0) {
         this.emit('shake', p.pos);
+        this.act('rent', this.cur, `pays ${fmt(r * SCALE)} rent → ${this.players[b.o].name}`, p.pos);
         this.sfx(b.label + '-rent');
         this.charge(p, r, b.o, `${p.name} pays ${fmt(r * SCALE)} rent at ${b.n} — ${this.players[b.o].name} keeps the state.`);
       }
@@ -200,12 +222,18 @@ export class Game {
       case 'advance': this.advance(a.n); break;
       case 'jail': this.goJail(); break;
       case 'freeJail': this.freeJail(); break;
-      case 'gain': p.money += a.n; this.log(`${p.name} takes ${fmt(a.n * SCALE)}.`, 'gain'); break;
-      case 'pay': this.charge(p, a.n, null, `${p.name} pays ${fmt(a.n * SCALE)}.`); break;
+      case 'gain': p.money += a.n; this.transfer(null, this.cur, a.n); this.log(`${p.name} takes ${fmt(a.n * SCALE)}.`, 'gain'); break;
+      case 'pay': this.transfer(this.cur, null, a.n); this.charge(p, a.n, null, `${p.name} pays ${fmt(a.n * SCALE)}.`); break;
       case 'payEach': {
         const alive = this.players.filter(q => q !== p && !q.dead).length;
         this.charge(p, a.n * alive, null, `${p.name} pays ${fmt(a.n * SCALE)} to every other driver.`);
-        if (!p.dead) this.players.forEach(q => { if (q !== p && !q.dead) { q.money += a.n; this.checkBust(q, this.cur); } });
+        if (!p.dead) this.players.forEach(q => {
+          if (q !== p && !q.dead) {
+            q.money += a.n;
+            this.transfer(this.cur, this.players.indexOf(q), a.n);
+            this.checkBust(q, this.cur);
+          }
+        });
         break;
       }
       case 'receiveEach': {
@@ -213,6 +241,7 @@ export class Game {
         this.players.forEach(q => {
           if (q !== p && !q.dead) {
             q.money -= a.n; got += a.n;
+            this.transfer(this.players.indexOf(q), this.cur, a.n);
             this.log(`${q.name} pays ${fmt(a.n * SCALE)} to ${p.name}.`, 'loss');
             this.checkBust(q, this.cur);
           }
@@ -224,13 +253,13 @@ export class Game {
         let h = 0, t = 0;
         this.board.forEach(b => { if (b.o === this.cur) { if (b.h >= 1 && b.h <= 4) h += b.h; if (b.h === 5) t++; } });
         const amt = (a.house * h + a.hotel * t);
-        if (a.k === 'payHouses') this.charge(p, amt, null, `${p.name} pays ${fmt(amt * SCALE)} for houses and hotels.`);
-        else if (amt) { p.money += amt; this.log(`${p.name} sells stock for ${fmt(amt * SCALE)}.`, 'gain'); }
+        if (a.k === 'payHouses') { if (amt) this.transfer(this.cur, null, amt); this.charge(p, amt, null, `${p.name} pays ${fmt(amt * SCALE)} for houses and hotels.`); }
+        else if (amt) { this.transfer(null, this.cur, amt); p.money += amt; this.log(`${p.name} sells stock for ${fmt(amt * SCALE)}.`, 'gain'); }
         break;
       }
       case 'payPerOwned': {
         const amt = a.each * this.ownedCount(this.cur, a.type);
-        if (amt) this.charge(p, amt, null, `${p.name} pays ${fmt(amt * SCALE)} (${a.each > 0 ? fmt(a.each * SCALE) + ' each' : ''}).`);
+        if (amt) { this.transfer(this.cur, null, amt); this.charge(p, amt, null, `${p.name} pays ${fmt(amt * SCALE)} (${a.each > 0 ? fmt(a.each * SCALE) + ' each' : ''}).`); }
         break;
       }
       case 'nearest': {
@@ -256,7 +285,10 @@ export class Game {
     if (p.money < amount) this.liquidate(p, amount);
     if (p.money >= amount) {
       p.money -= amount;
-      if (creditor != null) this.players[creditor].money += amount;
+      if (creditor != null) {
+        this.players[creditor].money += amount;
+        this.transfer(this.players.indexOf(p), creditor, amount);
+      }
       if (msg) this.log(msg, 'loss');
     } else {
       if (msg) this.log(msg, 'loss');
@@ -281,6 +313,7 @@ export class Game {
         const maxH = Math.max(...withHouses.map(b => b.h));
         const b = withHouses.filter(q => q.h === maxH).sort((x, y) => y.p - x.p)[0];
         b.h--; p.money += this.houseCost(b) / 2;
+        this.act('sell', pi, `must sell a house at ${b.n}`, this.board.indexOf(b));
         this.log(`${p.name} sells a house at ${b.n} for ${fmt(this.houseCost(b) / 2 * SCALE)}.`, 'loss');
         continue;
       }
@@ -288,6 +321,7 @@ export class Game {
       if (!unmortgaged.length) break;
       const b = unmortgaged.sort((x, y) => x.p - y.p)[0];
       b.mortgaged = true; p.money += this.mortgageValue(b);
+      this.act('mortgage', pi, `must mortgage ${b.n}`, this.board.indexOf(b));
       this.log(`${p.name} mortgages ${b.n} for ${fmt(this.mortgageValue(b) * SCALE)}.`, 'loss');
     }
   }
@@ -296,13 +330,17 @@ export class Game {
     if (p.dead) return;
     p.dead = true;
     const pi = this.players.indexOf(p);
-    this.board.forEach(b => {
+    const taken = []; // areas changing hands — the UI pulses each one
+    this.board.forEach((b, i) => {
       if (b.o !== pi) return;
       b.h = 0; // houses go back to the bank
-      if (creditor != null) b.o = creditor;
+      if (creditor != null) { b.o = creditor; taken.push(i); }
       else { b.o = null; b.mortgaged = false; }
     });
     this.sfx('bust');
+    this.act('bust', pi, creditor != null
+      ? `is bankrupt — ${this.players[creditor].name} takes the areas`
+      : 'is bankrupt — the bank takes the areas', null, null, taken);
     this.log(`${p.name} is bankrupt — ${creditor != null ? this.players[creditor].name + ' takes the areas.' : 'the bank takes the areas.'}`, 'bad');
     const alive = this.players.filter(q => !q.dead);
     if (alive.length <= 1) this.finish(alive[0] ? this.players.indexOf(alive[0]) : null, 'bankruptcy');
@@ -320,6 +358,8 @@ export class Game {
     if (this.P.money < c) { this.log(`${this.P.name} cannot afford ${b.n}.`, 'bad'); return; }
     b.o = this.cur; this.P.money -= c;
     this.emit('flash', this.P.pos);
+    this.transfer(this.cur, null, c, null, this.P.pos);
+    this.act('buy', this.cur, `buys ${b.n} · ${fmt(c * SCALE)}`, this.P.pos);
     this.sfx('buy');
     this.log(`${this.P.name} buys ${b.n} for ${fmt(c * SCALE)}.`, 'gain');
     this.emit('state');
@@ -335,6 +375,7 @@ export class Game {
     };
     this.phase = 'auction';
     this.declinedAt = this.P.pos; this.declinedBy = this.cur; // no re-declining after a no-bid
+    this.act('auction', this.cur, `sends ${b.n} to auction`, this.P.pos);
     this.sfx('auction');
     this.log(`${this.P.name} passes on ${b.n} — it goes to auction.`, 'info');
     this.emit('state');
@@ -351,11 +392,13 @@ export class Game {
     const pi = this.auctionBidder(), bid = this.minBid();
     if (this.players[pi].money < bid) { this.auctionPass(); return; }
     au.high = bid; au.highBy = pi;
+    this.act('bid', pi, `bids ${fmt(bid * SCALE)} for ${this.board[au.tile].n}`, au.tile);
     this.log(`${this.players[pi].name} bids ${fmt(bid * SCALE)} for ${this.board[au.tile].n}.`, 'info');
     this.auctionNext();
   }
   auctionPass() {
     const au = this.auction; if (!au) return;
+    this.act('pass', this.auctionBidder(), `passes on ${this.board[au.tile].n}`, au.tile);
     au.passed.add(this.auctionBidder());
     this.auctionNext();
   }
@@ -374,9 +417,12 @@ export class Game {
       b.o = au.highBy;
       this.players[au.highBy].money -= au.high;
       this.emit('flash', au.tile);
+      this.transfer(au.highBy, null, au.high, null, au.tile);
+      this.act('sold', au.highBy, `wins ${b.n} at auction · ${fmt(au.high * SCALE)}`, au.tile);
       this.sfx('buy');
       this.log(`${this.players[au.highBy].name} wins ${b.n} at auction for ${fmt(au.high * SCALE)}.`, 'gain');
     } else {
+      this.act('nobid', null, `No bids for ${b.n} — it stays with the bank`);
       this.log(`No bids on ${b.n} — it stays with the bank.`, 'info');
     }
     this.emit('state');
@@ -393,6 +439,8 @@ export class Game {
     if (!this.canBuildAt(i)) return;
     const b = this.board[i], c = this.houseCost(b);
     this.P.money -= c; b.h = (b.h || 0) + 1;
+    this.transfer(this.cur, null, c, null, i);
+    this.act('build', this.cur, `${b.h === HOUSE_MAX ? 'a hotel' : 'a house'} up at ${b.n} · ${fmt(c * SCALE)}`, i);
     this.sfx(b.h === HOUSE_MAX ? 'hotel' : 'build');
     this.log(b.h === HOUSE_MAX ? `Hotel on ${b.n} for ${fmt(c * SCALE)}.` : `House on ${b.n} for ${fmt(c * SCALE)}.`, 'gain');
     this.emit('state');
@@ -408,6 +456,8 @@ export class Game {
     if (!this.canSellAt(i)) return;
     const b = this.board[i];
     b.h--; this.P.money += this.houseCost(b) / 2;
+    this.transfer(null, this.cur, this.houseCost(b) / 2, i);
+    this.act('sell', this.cur, `sells a house at ${b.n}`, i);
     this.log(`A house comes back from ${b.n} for ${fmt(this.houseCost(b) / 2 * SCALE)}.`);
     this.emit('state');
   }
@@ -420,6 +470,8 @@ export class Game {
     if (!this.canMortgageAt(i)) return;
     const b = this.board[i];
     b.mortgaged = true; this.P.money += this.mortgageValue(b);
+    this.transfer(null, this.cur, this.mortgageValue(b), i);
+    this.act('mortgage', this.cur, `mortgages ${b.n} · ${fmt(this.mortgageValue(b) * SCALE)}`, i);
     this.log(`${this.P.name} mortgages ${b.n} for ${fmt(this.mortgageValue(b) * SCALE)}.`, 'loss');
     this.emit('state');
   }
@@ -431,6 +483,8 @@ export class Game {
     if (!this.canUnmortgageAt(i)) return;
     const b = this.board[i], c = this.mortgageValue(b) * 1.1;
     this.P.money -= c; b.mortgaged = false;
+    this.transfer(this.cur, null, c, null, i);
+    this.act('redeem', this.cur, `redeems ${b.n}`, i);
     this.log(`${this.P.name} redeems ${b.n} for ${fmt(c * SCALE)}.`);
     this.emit('state');
   }
@@ -455,6 +509,7 @@ export class Game {
     if (B.h) { this.players[j].money += this.houseCost(B) / 2; B.h = 0; }
     A.o = j; B.o = i;
     this.tradedThisTurn = true;
+    this.act('trade', i, `trades ${A.n} for ${B.n}`, x, y);
     this.sfx('trade-accept');
     this.log(`${this.players[i].name} trades ${A.n} for ${B.n}. ${this.players[j].name} agrees.`, 'gain');
     this.emit('state');
@@ -475,7 +530,7 @@ export class Game {
     this.log(`${p.name} rolls ${d1} + ${d2} = ${s}.`);
 
     if (p.inJail) {
-      if (d1 === d2) { p.inJail = false; p.jailTries = 0; this.sfx('jail-out'); this.log(`Doubles — out of ${this.jailName}.`, 'gain'); }
+      if (d1 === d2) { p.inJail = false; p.jailTries = 0; this.act('free', this.cur, `rolls out of ${this.jailName}`, JAIL_TILE); this.sfx('jail-out'); this.log(`Doubles — out of ${this.jailName}.`, 'gain'); }
       else {
         p.jailTries++;
         this.sfx('jail-stuck');
@@ -483,7 +538,10 @@ export class Game {
           this.charge(p, JAIL_PAY, null, `Three tries: ${p.name} pays ${fmt(JAIL_PAY * SCALE)} and walks.`);
           if (p.dead) { this.endTurn(); return; }
           p.inJail = false; p.jailTries = 0;
+          this.transfer(this.cur, null, JAIL_PAY, null, JAIL_TILE);
+          this.act('free', this.cur, `pays the way out of ${this.jailName}`, JAIL_TILE);
         } else {
+          this.act('jail', this.cur, `still stuck (${p.jailTries}/3)`, JAIL_TILE);
           this.log(`Still stuck (${p.jailTries}/3).`);
           this.endTurn();
           return;
@@ -508,7 +566,8 @@ export class Game {
     if (this.winner != null) { this.emit('state'); return; }
     // bust or sent to the jam mid-move: the turn is over, doubles chain or not
     if (p.dead || (p.inJail && !wasJail)) { this.extraRoll = false; this.endTurn(); return; }
-    this.phase = 'act';
+    // a card drawn on the landing holds the turn in 'card' until acknowledged
+    this.phase = this.pendingCard ? 'card' : 'act';
     this.extraRoll = dbl;
     if (dbl) { this.sfx('doubles'); this.log('Doubles — roll again after your business.'); }
     this.emit('state');

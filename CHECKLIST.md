@@ -1,6 +1,14 @@
 # Checklist — Nigerian Monopoly
 Updated: 2026-11-28 (overhaul). [x] done · [ ] planned · [?] needs your input
 
+## Done — 2026-11-29 round 12 (two-tier content, object-store paths, board room drill-down)
+[x] Two content tiers: shared (every board) + per-state overrides, merged state > shared > built-in per field by content.js; cards keyed by unique id (duplicate chance-hub-double split into -2)
+[x] Live phrase pools: slang/joke lines under event.<label> print in the log, card.<deck>.flavor under drawn cards, toast.<name> for toasts — state first, shared fallback, silence otherwise
+[x] paths.js owns every asset URL; content/ + audio/ + images/ serve verbatim from an object store via __ASSET_BASE__; audio/image manifests split per scope
+[x] Board room is now drill-down (scope → section → item → popup), hash-routed, per-item saves, tier badges from the game's own resolver; registry-driven, no hardcoded Lagos (BOARD_META)
+[x] save.py: allowlist routes for the scope tree; delete unlinks + un-references only the right manifest
+[x] Verified: 360/360 sim games clean; content.mjs 26/26; server smoke all-green (GETs, 400 on garbage, upload allowlist, scoped un-reference)
+
 ## Done — 2026-11-29 round 11 (watchable AI turns, celebration + billing)
 [x] Fixed the AI rolling doubles again before you could see the first roll: pumpAI no longer fires on a fixed 750ms timer — it waits for the dice to settle, the piece to walk to its tile, and the landing action to play (gate = max(blockUntil, animHold, lastDiceAt+1900)), so every roll → move → deal is watchable even on a doubles chain
 [x] Purchase celebration: a bought tile bursts with a gold ring and a rising 🎉 pop; the new owner's balance floats a green +₦ amount

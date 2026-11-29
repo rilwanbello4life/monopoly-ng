@@ -1,0 +1,71 @@
+/* Tier-merge tests: keying, precedence, pool fallback, path shapes.
+   No network, no DOM — tiers are injected with setContentData.
+   Run: node test/content.mjs */
+import { BOARDS } from '../boards/index.js';
+import { setContentData, patchFor, applyContent, resolvePool, drawLine, assertUniqueCardIds } from '../content.js';
+import { contentUrl, audioManifestUrl, audioFileUrl, imagesUrl, imageFileUrl, uploadDir } from '../paths.js';
+
+let failures = 0;
+function check(name, cond) {
+  if (cond) console.log('  ok  ' + name);
+  else { failures++; console.error('FAIL  ' + name); }
+}
+
+/* ---------- keying ---------- */
+for (const [id, b] of Object.entries(BOARDS)) {
+  check(`card ids unique in ${id}`, assertUniqueCardIds(b).length === 0);
+}
+
+/* ---------- paths ---------- */
+check('shared content path', contentUrl('shared') === 'content/shared.json');
+check('state content path', contentUrl('lagos') === 'content/states/lagos.json');
+check('shared manifest path', audioManifestUrl('shared') === 'audio/shared/manifest.json');
+check('state manifest path', audioManifestUrl('lagos') === 'audio/states/lagos/manifest.json');
+check('audio file url', audioFileUrl('lagos', 'a b.mp3') === 'audio/states/lagos/a%20b.mp3');
+check('images manifest path', imagesUrl('lagos') === 'images/states/lagos.json');
+check('image file url', imageFileUrl('lagos', 'x.png') === 'images/states/lagos/x.png');
+check('upload dir shared audio', uploadDir('audio', 'shared') === 'audio/shared');
+check('upload dir state images', uploadDir('images', 'lagos') === 'images/states/lagos');
+
+/* ---------- tier precedence ---------- */
+setContentData('shared', {
+  tiles: { 'property-pink-1': { n: 'Shared Name' } },
+  cards: { 'chance-go': { t: 'Shared card' } },
+  pools: { 'event.buy': ['shared line 1', 'shared line 2'], 'card.chance.flavor': ['shared flavor'] },
+});
+setContentData('lagos', {
+  tiles: { 'property-pink-1': { n: 'Lagos Name' } },
+  pools: { 'event.buy': ['lagos line'] },
+});
+
+const p = patchFor('lagos', 'tiles', 'property-pink-1');
+check('state overrides shared', p && p.value.n === 'Lagos Name' && p.from.n === 'state');
+const pc = patchFor('lagos', 'cards', 'chance-go');
+check('shared applies when state silent', pc && pc.value.t === 'Shared card' && pc.from.t === 'shared');
+check('unknown key has no patch', patchFor('lagos', 'tiles', 'property-blue-9') === null);
+check('shared scope reads only shared', patchFor('shared', 'tiles', 'property-pink-1').value.n === 'Shared Name');
+
+const merged = applyContent(BOARDS.lagos, 'lagos');
+const pink1 = merged.board.find(t => t.label === 'property-pink-1');
+check('applyContent layers merged patch', pink1.n === 'Lagos Name');
+check('applyContent keeps untouched tiles as defaults', merged.board.find(t => t.label === 'property-pink-2').n === BOARDS.lagos.board.filter(t => t.t === 'p' && t.g === 'pink')[1].n);
+check('applyContent applies shared card patch', merged.chance.find(c => c.id === 'chance-go').t === 'Shared card');
+/* the original board tiles carry no labels until assignLabels runs on them —
+   find the first pink tile by board order instead */
+check('board source stays untouched', BOARDS.lagos.board.filter(t => t.t === 'p' && t.g === 'pink')[0].n === 'Isolo');
+
+/* ---------- pools ---------- */
+check('state pool wins', resolvePool('lagos', 'event.buy').tier === 'state');
+check('shared pool is the fallback', resolvePool('abuja-not-loaded', 'event.buy').tier === 'shared');
+check('missing everywhere → default', resolvePool('lagos', 'event.win').tier === 'default');
+check('drawLine returns a state line', ['lagos line'].includes(drawLine('lagos', 'event.buy').text));
+check('drawLine falls back to shared', drawLine('nowhere', 'card.chance.flavor').text === 'shared flavor');
+check('drawLine on empty pool is null', drawLine('lagos', 'event.win') === null);
+
+/* ---------- malformed tiers never throw ---------- */
+setContentData('bad', { pools: { 'event.buy': 'not an array' }, tiles: { 'x': 'no' } });
+check('malformed pool ignored', resolvePool('bad', 'event.buy').tier === 'shared'); // falls through to shared
+check('malformed tile patch dropped', patchFor('bad', 'tiles', 'x') === null);
+
+console.log(failures ? `\n${failures} FAILED` : '\nall content tests passed');
+process.exit(failures ? 1 : 0);

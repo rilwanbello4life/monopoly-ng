@@ -106,7 +106,7 @@ export const LAGOS = {
   chance: [
     { id: 'chance-go', t: 'Okada express — straight to Start.', a: { k: 'advanceTo', tile: 0 }, ref: { name: 'Advance to Go', text: 'Advance to Go. Collect $200.' } },
     { id: 'chance-hub-double', t: 'The danfo conductor dumps you at the nearest hub; double fare if it is owned.', a: { k: 'nearest', type: 'rail', dbl: true }, ref: { name: 'Advance to Reading Railroad', text: 'Advance to Reading Railroad. If owned, pay double rent.' } },
-    { id: 'chance-hub-double', t: 'Go to the nearest hub; double fare if it is owned.', a: { k: 'nearest', type: 'rail', dbl: true }, ref: { name: 'Advance to nearest Railroad', text: 'Advance to the nearest Railroad. If unowned you may buy it; if owned, pay double rent.' } },
+    { id: 'chance-hub-double-2', t: 'Go to the nearest hub; double fare if it is owned.', a: { k: 'nearest', type: 'rail', dbl: true }, ref: { name: 'Advance to nearest Railroad', text: 'Advance to the nearest Railroad. If unowned you may buy it; if owned, pay double rent.' } },
     { id: 'chance-amuwo', t: 'Business call at Amuwo-Odofin: advance there.', a: { k: 'advanceTo', tile: 24 }, ref: { name: 'Advance to Illinois Avenue', text: 'Advance to Illinois Avenue. If you pass Go, collect $200.' } },
     { id: 'chance-isolo', t: 'Market run: advance to Isolo.', a: { k: 'advanceTo', tile: 11 }, ref: { name: 'Advance to St. Charles Place', text: 'Advance to St. Charles Place. If you pass Go, collect $200.' } },
     { id: 'chance-banana', t: 'A big man’s party on Banana Island: go there.', a: { k: 'advanceTo', tile: 39 }, ref: { name: 'Advance to Boardwalk', text: 'Advance to Boardwalk.' } },

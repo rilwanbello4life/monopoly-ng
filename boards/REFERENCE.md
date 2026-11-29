@@ -121,3 +121,14 @@ decks one-for-one in effect.
    station (`jailName`).
 5. **`axes`** names each group's axis; the board draws one outer strip per
    group in the group's colour.
+6. **Card `id`s are unique within a deck.** They are the stable key for text
+   overrides (`content/states/<id>.json` → `cards`) and for sound labels
+   (`audio/states/<id>/manifest.json`). Two cards with the same effect get
+   suffixed ids (`chance-hub-double`, `chance-hub-double-2`).
+   `test/content.mjs` enforces this for every registered board.
+7. **Register the board completely.** Add it to `BOARDS` *and* `BOARD_META`
+   (its `G` colours + `GROUP_NAMES`) in `boards/index.js`, and create its
+   tier files (`content/states/<id>.json`, `audio/states/<id>/manifest.json`,
+   `images/states/<id>.json` — the board room creates them on first save).
+   Tile labels (`property-pink-1`…) only need to be unique within the board;
+   this spec's frozen structure makes them stable across versions.

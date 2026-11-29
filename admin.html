@@ -9,22 +9,33 @@
 <body class="admin">
 <header class="ahead">
   <h1>🎛️ Board room</h1>
-  <span class="asub">Edit card &amp; property text, upload banter sounds and area photos. The game picks everything up on refresh.</span>
+  <span class="asub">Navigate: pick a scope → a section → an item. Edits open in a popup. The game picks everything up on refresh.</span>
   <nav class="anav">
-    <a href="index.html">← Back to the game</a>
+    <span id="scopes" class="scopes"></span>
+    <a href="index.html" class="backlink">← Back to the game</a>
   </nav>
+  <nav id="crumbs" class="crumbs" aria-label="Breadcrumb"></nav>
 </header>
 
-<div id="savebar" hidden>
-  <span id="savemsg">Unsaved text edits.</span>
-  <button id="btn-save" class="btn primary">Save content</button>
-  <button id="btn-discard" class="btn">Discard</button>
+<main id="admin-main"><p class="fnote">Loading content…</p></main>
+
+<div id="dlg-edit" class="dlg" hidden role="dialog" aria-label="Edit item">
+  <div class="dlgbox adminbox">
+    <div id="edit-body"></div>
+    <div class="dlgfoot editfoot">
+      <span id="edit-status" class="editstatus"></span>
+      <button id="edit-save" class="btn primary">Save item</button>
+      <button id="edit-revert" class="btn">Revert to default</button>
+      <button class="ghost" data-close>Close</button>
+    </div>
+  </div>
 </div>
 
-<main id="admin-main"><p class="fnote">Loading board data…</p></main>
+<p class="afoot">Shared scope = text, phrase pools and sounds for <b>every</b> board. A state scope overrides it — the game resolves state → shared → built-in.
+Files live under <code>content/</code>, <code>audio/</code> and <code>images/</code> in the same layout an object store would serve. Every row shows the <b>original Monopoly</b> reference beside your version.</p>
 
-<p class="afoot">Text edits live in <code>content.json</code>; photos in <code>images.json</code> + <code>images/</code>; sounds in <code>audio/manifest.json</code> + <code>audio/</code>. Every row shows the <b>original Monopoly</b> card beside your version for comparison.</p>
-
+<!-- serving from an object store? uncomment and set it before the modules load:
+<script>window.__ASSET_BASE__ = 'https://your-bucket/'</script> -->
 <script type="module" src="admin.js"></script>
 </body>
 </html>

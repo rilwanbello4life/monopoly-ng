@@ -1,184 +1,392 @@
-/* admin.js — the board room. Edits card/property text (saved to content.json),
-   uploads/removes banter sounds (audio/ + manifest) and area photos
-   (images/ + images.json). Every row shows the original Monopoly ref beside
-   the current text so any board can be checked against the source. */
-import { BOARDS } from './boards/index.js';
-import { G, GROUP_NAMES } from './boards/lagos.js';
+/* admin.js — the board room, drill-down style.
+   Navigate: scope (Shared or a state) → section (colour group, deck, pools,
+   sounds…) → item → edit in a popup. Hash-routed, so browser back works.
+   Shared scope holds content for every board; a state scope overrides it —
+   the same state > shared > built-in resolution the game itself uses
+   (content.js), so the badges here can never disagree with the board.
+   Saves are per item and write only that item's tier file. */
+import { BOARDS, BOARD_META } from './boards/index.js';
 import { assignLabels } from './engine.js';
 import { TOKENS } from './tokens.js';
+import { contentUrl, audioManifestUrl, imagesUrl, imageFileUrl, uploadDir } from './paths.js';
+import { setContentData, patchFor, resolvePool } from './content.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const B = BOARDS.lagos;
 
-let CONTENT = { tiles: {}, cards: {} };
-let IMAGES = {};
-let MANIFEST = {};
-let dirty = false;
+const SCOPES = ['shared', ...Object.keys(BOARDS)];
+const EMPTY = () => ({ tiles: {}, cards: {}, pools: {} });
+const CONTENT = {};   // scope -> {tiles, cards, pools}   (the tier files, editable)
+const MANIFEST = {};  // scope -> {label: [files]}
+const IMAGES = {};    // boardId -> {label: filename}
+const BOARD = {};     // boardId -> cloned board with labels assigned
 
+const scopeName = s => s === 'shared' ? 'Shared' : BOARDS[s].name;
+const isBoard = s => s !== 'shared';
+
+/* ---------- transport ---------- */
 async function getJSON(url, fallback) {
   try { const r = await fetch(url, { cache: 'no-store' }); return r.ok ? await r.json() : fallback; }
   catch (e) { return fallback; }
 }
 async function postJSON(url, data) {
-  try {
-    const r = await fetch(url, { method: 'POST', body: JSON.stringify(data) });
-    return r.ok;
-  } catch (e) { return false; }
+  try { return (await fetch(url, { method: 'POST', body: JSON.stringify(data) })).ok; }
+  catch (e) { return false; }
 }
 async function upload(dir, file) {
-  try {
-    const r = await fetch(`/file?dir=${dir}&name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
-    return r.ok;
-  } catch (e) { return false; }
+  try { return (await fetch(`/file?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file })).ok; }
+  catch (e) { return false; }
 }
 async function removeFile(dir, name) {
-  try {
-    const r = await fetch(`/api/delete?dir=${dir}&name=${encodeURIComponent(name)}`, { method: 'POST' });
-    return r.ok;
-  } catch (e) { return false; }
+  try { return (await fetch(`/api/delete?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(name)}`, { method: 'POST' })).ok; }
+  catch (e) { return false; }
+}
+
+/* persist one tier and re-seed the resolver so badges stay truthful */
+async function saveTier(scope) {
+  const ok = await postJSON(contentUrl(scope), CONTENT[scope]);
+  if (ok) setContentData(scope, CONTENT[scope]);
+  return ok;
+}
+
+/* ---------- pool keys: the audio label namespace + fixed UI pools ---------- */
+const FIXED_POOLS = ['card.chance.flavor', 'card.chest.flavor', 'toast.pool-empty'];
+function poolKeys(scope) {
+  const keys = new Set(FIXED_POOLS);
+  Object.keys(MANIFEST[scope] || {}).forEach(l => keys.add('event.' + l));
+  Object.keys(CONTENT[scope]?.pools || {}).forEach(k => keys.add(k));
+  return [...keys].sort();
 }
 
 /* ---------- widgets ---------- */
 const refLine = r => r ? `<div class="aref">original: <b>${esc(r.name)}</b> — ${esc(r.text)}</div>` : '';
+const badge = tier => tier ? `<span class="badge b-${tier}">${tier === 'state' ? esc(scopeName(curScope)) : 'shared'}</span>` : '';
 
-function soundWidget(label) {
-  const files = MANIFEST[label] || [];
+function soundWidget(scope, label) {
+  const files = (MANIFEST[scope] && MANIFEST[scope][label]) || [];
   const chips = files.map(f =>
-    `<span class="fchip">${esc(f)}<button class="fx" data-del="audio" data-name="${esc(f)}" data-label="${esc(label)}" title="delete">✕</button></span>`).join('');
+    `<span class="fchip">${esc(f)}<button class="fx" data-del="audio" data-scope="${esc(scope)}" data-name="${esc(f)}" title="delete">✕</button></span>`).join('');
   return `<div class="snd"><span class="sndlabel">${esc(label)}</span>
     <span class="fchips">${chips || '<i class="nof">no sounds</i>'}</span>
-    <label class="up">＋ sound<input type="file" accept="audio/*" multiple hidden data-label="${esc(label)}"></label></div>`;
+    <label class="up">＋ sound<input type="file" accept="audio/*" multiple hidden data-up="audio" data-scope="${esc(scope)}" data-label="${esc(label)}"></label></div>`;
 }
 
-function imageWidget(label) {
-  const f = IMAGES[label];
+function imageWidget(board, label) {
+  const f = IMAGES[board] && IMAGES[board][label];
   const pic = f
-    ? `<span class="fchip big"><img src="images/${encodeURIComponent(f)}" alt="">${esc(f)}<button class="fx" data-del="images" data-name="${esc(f)}" data-label="${esc(label)}" title="remove photo">✕</button></span>`
+    ? `<span class="fchip big"><img src="${imageFileUrl(board, f)}" alt="">${esc(f)}<button class="fx" data-del="images" data-scope="${esc(board)}" data-name="${esc(f)}" title="remove photo">✕</button></span>`
     : '<i class="nof">no photo</i>';
   return `<div class="snd"><span class="sndlabel">photo</span><span class="fchips">${pic}</span>
-    <label class="up">＋ photo<input type="file" accept="image/*" hidden data-imglabel="${esc(label)}"></label></div>`;
+    <label class="up">＋ photo<input type="file" accept="image/*" hidden data-up="images" data-scope="${esc(board)}" data-label="${esc(label)}"></label></div>`;
 }
 
-/* ---------- rows ---------- */
-function tileRow(t) {
-  const cur = (CONTENT.tiles[t.label] && CONTENT.tiles[t.label].n) || t.n;
-  const band = t.g ? G[t.g] : '#5d6b70';
-  const photoable = ['p', 'rail', 'util', 'chance', 'chest'].includes(t.t);
-  return `<div class="arow">
-    <div class="aleft"><span class="hband" style="background:${band}"></span>
-      <input class="ain" data-tile="${esc(t.label)}" value="${esc(cur)}" aria-label="name">
-      <code class="alabel">${esc(t.label)}</code></div>
-    ${refLine(t.ref)}
-    ${photoable ? imageWidget(t.label) : ''}
-    ${soundWidget(t.label)}</div>`;
+/* ---------- navigation model ---------- */
+let curScope = null, curCat = null, curKey = null;
+
+function tileItems(scope, cat) {
+  const b = BOARD[scope];
+  if (cat.startsWith('g:')) return b.board.filter(t => t.t === 'p' && t.g === cat.slice(2));
+  if (cat === 'hubs') return b.board.filter(t => t.t === 'rail' || t.t === 'util');
+  if (cat === 'special') return b.board.filter(t => !['p', 'rail', 'util'].includes(t.t));
+  return [];
+}
+function cardItems(scope, cat) { return cat === 'chance' ? BOARD[scope].chance : BOARD[scope].chest; }
+
+function categories(scope) {
+  if (scope === 'shared') return [
+    { id: 'pools', icon: '💬', name: 'Phrase pools', desc: 'Slang & banter every board draws from', count: poolKeys('shared').length },
+    { id: 'events', icon: '🔊', name: 'Game event sounds', desc: 'Pass Go, jail, buy, build, bust, win…', count: Object.keys(MANIFEST.shared || {}).length },
+    { id: 'tokens', icon: '🎲', name: 'Token sounds', desc: 'Move / stop sounds for every piece', count: TOKENS.length * 2 },
+  ];
+  const meta = BOARD_META[scope], groups = {};
+  BOARD[scope].board.forEach(t => { if (t.t === 'p') (groups[t.g] = groups[t.g] || []).push(t); });
+  const cnt = f => BOARD[scope].board.filter(f).length;
+  return [
+    ...Object.keys(groups).map(g => ({
+      id: 'g:' + g, dot: meta.G[g], name: meta.GROUP_NAMES[g] + ' group',
+      desc: groups[g].map(t => t.n).join(' · '), count: groups[g].length })),
+    { id: 'hubs', icon: '🚌', name: 'Hubs & bills', desc: 'Stations and utilities', count: cnt(t => t.t === 'rail' || t.t === 'util') },
+    { id: 'special', icon: '⭐', name: 'Special tiles', desc: 'Go, jail, taxes, card spaces', count: cnt(t => !['p', 'rail', 'util'].includes(t.t)) },
+    { id: 'chance', icon: '❓', name: 'Chance deck', desc: 'Card text, sounds, flavor pool', count: BOARD[scope].chance.length },
+    { id: 'chest', icon: '👜', name: 'CDA deck', desc: 'Community Development Association cards', count: BOARD[scope].chest.length },
+    { id: 'pools', icon: '💬', name: 'State phrase pools', desc: scopeName(scope) + '-only lines — override shared', count: poolKeys(scope).length },
+  ];
 }
 
-function cardRow(c, deck, i) {
-  const key = deck + ':' + i;
-  const cur = (CONTENT.cards[key] && CONTENT.cards[key].t) || c.t;
-  return `<div class="arow">
-    <div class="aleft"><input class="ain wide" data-card="${esc(key)}" value="${esc(cur)}" aria-label="card text">
-      <code class="alabel">${esc(c.id)}</code></div>
-    ${refLine(c.ref)}
-    ${soundWidget(c.id)}</div>`;
+const catName = (scope, cat) => (categories(scope).find(c => c.id === cat) || {}).name || cat;
+
+/* ---------- list rendering ---------- */
+function tileRow(scope, t) {
+  const p = patchFor(scope, 'tiles', t.label);
+  const cur = (p && p.value.n) || t.n;
+  const from = p && p.from.n ? badge(p.from.n) : '';
+  return `<div class="arow click" data-open="${esc(t.label)}">
+    <div class="aleft"><span class="hband" style="background:${t.g ? BOARD_META[scope].G[t.g] : '#5d6b70'}"></span>
+      <b>${esc(cur)}</b>${from}<code class="alabel">${esc(t.label)}</code></div>
+    ${refLine(t.ref)}</div>`;
+}
+function cardRow(scope, c, deck) {
+  const p = patchFor(scope, 'cards', c.id);
+  const cur = (p && p.value.t) || c.t;
+  const from = p && p.from.t ? badge(p.from.t) : '';
+  return `<div class="arow click" data-open="${esc(c.id)}">
+    <div class="aleft"><b class="cardtext">${esc(cur)}</b>${from}<code class="alabel">${esc(c.id)}</code></div>
+    ${refLine(c.ref)}</div>`;
+}
+function poolRow(scope, key) {
+  const r = resolvePool(scope, key);
+  const own = (CONTENT[scope].pools[key] || []).length;
+  return `<div class="arow click" data-open="${esc(key)}">
+    <div class="aleft"><b>${esc(key)}</b>${r.lines.length ? badge(r.tier) : '<span class="badge b-none">built-in</span>'}
+      <code class="alabel">${own} here · ${r.tier === 'state' ? 'wins' : r.lines.length ? 'from ' + r.tier : 'no lines yet'}</code></div></div>`;
+}
+function soundRow(scope, label, title) {
+  const n = ((MANIFEST[scope] || {})[label] || []).length;
+  return `<div class="arow click" data-open="${esc(label)}">
+    <div class="aleft"><b>${esc(title || label)}</b><code class="alabel">${esc(label)} · ${n} sound${n === 1 ? '' : 's'}</code></div></div>`;
 }
 
-/* ---------- page ---------- */
-function render() {
-  const board = B.board.map(t => ({ ...t }));
-  assignLabels(board);
-  const groups = {};
-  board.forEach(t => { if (t.t === 'p') (groups[t.g] = groups[t.g] || []).push(t); });
-  const others = board.filter(t => t.t === 'rail' || t.t === 'util');
-  const specials = board.filter(t => !['p', 'rail', 'util'].includes(t.t));
-
+function renderList(scope, cat) {
   let h = '';
-  for (const g of Object.keys(groups)) {
-    h += `<section><h2><span class="gdot" style="background:${G[g]}"></span>${esc(GROUP_NAMES[g])}</h2>
-      ${groups[g].map(tileRow).join('')}</section>`;
-  }
-  h += `<section><h2>Hubs &amp; bills</h2>${others.map(tileRow).join('')}</section>`;
-  h += `<section><h2>Special tiles</h2>${specials.map(tileRow).join('')}</section>`;
-  h += `<section><h2>Chance deck</h2>${B.chance.map((c, i) => cardRow(c, 'chance', i)).join('')}</section>`;
-  h += `<section><h2>CDA deck (Community Chest)</h2>${B.chest.map((c, i) => cardRow(c, 'chest', i)).join('')}</section>`;
-  h += `<section><h2>Tokens</h2>${TOKENS.map(([, name, slug]) => `
-    <div class="arow"><div class="aleft"><span class="atok">${name}</span></div>
-      ${soundWidget('token-' + slug + '-move')}${soundWidget('token-' + slug + '-stop')}</div>`).join('')}</section>`;
-  $('#admin-main').innerHTML = h;
-}
-
-function setDirty(on) {
-  dirty = on;
-  $('#savebar').hidden = !on;
-}
-
-/* ---------- events (delegated) ---------- */
-$('#admin-main').addEventListener('input', e => {
-  const t = e.target;
-  if (t.dataset.tile != null) {
-    const o = CONTENT.tiles[t.dataset.tile] = CONTENT.tiles[t.dataset.tile] || {};
-    o.n = t.value;
-  } else if (t.dataset.card != null) {
-    const o = CONTENT.cards[t.dataset.card] = CONTENT.cards[t.dataset.card] || {};
-    o.t = t.value;
-  } else return;
-  setDirty(true);
-});
-
-$('#admin-main').addEventListener('change', async e => {
-  const inp = e.target;
-  if (inp.type !== 'file') return;
-  if (inp.dataset.imglabel != null) {
-    const f = inp.files[0];
-    if (f && await upload('images', f)) {
-      IMAGES[inp.dataset.imglabel] = f.name;
-      await postJSON('images.json', IMAGES);
-      render();
-    }
-    return;
-  }
-  const label = inp.dataset.label;
-  let added = false;
-  for (const f of inp.files) {
-    if (await upload('audio', f)) {
-      (MANIFEST[label] = MANIFEST[label] || []).includes(f.name) || MANIFEST[label].push(f.name);
-      added = true;
-    }
-  }
-  if (added) { await postJSON('audio/manifest.json', MANIFEST); render(); }
-});
-
-$('#admin-main').addEventListener('click', async e => {
-  const btn = e.target.closest('[data-del]');
-  if (!btn) return;
-  const { del, name, label } = btn.dataset;
-  if (!confirm(`Delete ${name}?`)) return;
-  await removeFile(del, name);
-  if (del === 'audio') {
-    MANIFEST[label] = (MANIFEST[label] || []).filter(f => f !== name);
-    await postJSON('audio/manifest.json', MANIFEST);
+  if (cat === 'pools') {
+    h = poolKeys(scope).map(k => poolRow(scope, k)).join('');
+  } else if (cat === 'events') {
+    h = Object.keys(MANIFEST.shared).map(l => soundRow('shared', l)).join('');
+  } else if (cat === 'tokens') {
+    h = TOKENS.map(([, name, slug]) => `<div class="arow click" data-open="${esc(slug)}">
+      <div class="aleft"><span class="atok">${esc(name)}</span><code class="alabel">token-${esc(slug)}-move / -stop</code></div></div>`).join('');
+  } else if (cat === 'chance' || cat === 'chest') {
+    h = cardItems(scope, cat).map(c => cardRow(scope, c, cat)).join('');
   } else {
-    delete IMAGES[label];
-    await postJSON('images.json', IMAGES);
+    h = tileItems(scope, cat).map(t => tileRow(scope, t)).join('');
   }
-  render();
+  $('#admin-main').innerHTML = h || '<p class="fnote">Nothing here.</p>';
+}
+
+function renderScope(scope) {
+  $('#admin-main').innerHTML = `<div class="catgrid">${categories(scope).map(c =>
+    `<a class="catcard" href="#/${esc(scope)}/${esc(c.id)}">
+      <span class="caticon">${c.dot ? `<span class="gdot" style="background:${c.dot}"></span>` : c.icon}</span>
+      <b>${esc(c.name)}</b><span class="catdesc">${esc(c.desc)}</span>
+      <span class="catcount">${c.count} item${c.count === 1 ? '' : 's'}</span></a>`).join('')}</div>`;
+}
+
+function renderHome() {
+  $('#admin-main').innerHTML = `<div class="catgrid">${SCOPES.map(s => {
+    const desc = s === 'shared'
+      ? 'Text, phrase pools and sounds that apply to every board'
+      : `${BOARDS[s].sub} — properties, decks, photos, state lines`;
+    const icon = s === 'shared' ? '🌍' : '🏙️';
+    return `<a class="catcard" href="#/${esc(s)}"><span class="caticon">${icon}</span>
+      <b>${esc(scopeName(s))}</b><span class="catdesc">${esc(desc)}</span></a>`;
+  }).join('')}</div>`;
+}
+
+/* ---------- popup editor ---------- */
+let editing = null; // {scope, cat, key, type}
+
+function openEditor(scope, cat, key) {
+  const type = cat === 'pools' ? 'pool' : cat === 'events' ? 'sounds' : cat === 'tokens' ? 'token'
+    : (cat === 'chance' || cat === 'chest') ? 'card' : 'tile';
+  editing = { scope, cat, key, type };
+  let body = '';
+  if (type === 'tile') {
+    const t = tileItems(scope, cat).find(x => x.label === key);
+    if (!t) return;
+    const p = patchFor(scope, 'tiles', key);
+    const cur = (p && p.value.n) || t.n;
+    const photoable = ['p', 'rail', 'util', 'chance', 'chest'].includes(t.t);
+    const soundable = ['p', 'rail', 'util'].includes(t.t);
+    body = `<h2>${esc(cur)}</h2>
+      <p class="fnote">Label <code>${esc(key)}</code> · default name <code>${esc(t.n)}</code> ${p && p.from.n ? badge(p.from.n) : '<span class="badge b-none">built-in</span>'}</p>
+      <label class="fld">Name<input id="ed-name" class="ain wide" value="${esc(cur)}"></label>
+      ${refLine(t.ref)}
+      ${photoable ? imageWidget(scope, key) : ''}
+      ${soundable ? soundWidget(scope, key + '-arrive') + soundWidget(scope, key + '-rent') : ''}`;
+  } else if (type === 'card') {
+    const c = cardItems(scope, cat).find(x => x.id === key);
+    if (!c) return;
+    const p = patchFor(scope, 'cards', key);
+    const cur = (p && p.value.t) || c.t;
+    body = `<h2>${esc(cat === 'chance' ? 'Chance' : 'CDA')} card</h2>
+      <p class="fnote">Id <code>${esc(key)}</code> ${p && p.from.t ? badge(p.from.t) : '<span class="badge b-none">built-in</span>'}</p>
+      <label class="fld">Card text<textarea id="ed-text" class="aint" rows="3">${esc(cur)}</textarea></label>
+      ${refLine(c.ref)}
+      ${soundWidget(scope, key)}`;
+  } else if (type === 'pool') {
+    const own = CONTENT[scope].pools[key] || [];
+    const other = scope === 'shared' ? null : (CONTENT.shared.pools[key] || []);
+    body = `<h2>Phrase pool</h2>
+      <p class="fnote">Key <code>${esc(key)}</code> — one line per row. The game draws from here first, then ${scope === 'shared' ? 'nothing (this is the shared tier)' : 'the shared tier'}.</p>
+      <label class="fld">Lines for ${esc(scopeName(scope))}<textarea id="ed-pool" class="aint mono" rows="6">${esc(own.join('\n'))}</textarea></label>
+      ${other && other.length ? `<p class="fnote">Shared fallback (edit in the Shared scope):</p>
+        <div class="poolview">${other.map(l => `<div>${esc(l)} ${badge('shared')}</div>`).join('')}</div>` : ''}`;
+  } else if (type === 'sounds') {
+    body = `<h2>Event sound</h2><p class="fnote">Label <code>${esc(key)}</code></p>${soundWidget(scope, key)}`;
+  } else if (type === 'token') {
+    body = `<h2>Token sounds</h2><p class="fnote">token-${esc(key)}-move / -stop</p>
+      ${soundWidget(scope, 'token-' + key + '-move')}${soundWidget(scope, 'token-' + key + '-stop')}`;
+  }
+  $('#edit-body').innerHTML = body;
+  $('#edit-status').textContent = '';
+  $('#edit-revert').hidden = !(type === 'tile' || type === 'card' || type === 'pool');
+  $('#dlg-edit').hidden = false;
+  const first = $('#ed-name') || $('#ed-text') || $('#ed-pool');
+  if (first) first.focus();
+}
+function closeEditor() {
+  $('#dlg-edit').hidden = true;
+  editing = null;
+  if (location.hash.includes('/')) {
+    const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
+    history.replaceState(null, '', '#/' + [parts[0], parts[1]].filter(Boolean).map(encodeURIComponent).join('/'));
+  }
+}
+
+async function saveEditor() {
+  if (!editing) return;
+  const { scope, type, key } = editing;
+  let ok = true;
+  if (type === 'tile') {
+    const v = $('#ed-name').value.trim();
+    const t = tileItems(scope, editing.cat).find(x => x.label === key);
+    const o = CONTENT[scope].tiles[key] = CONTENT[scope].tiles[key] || {};
+    if (v && v !== t.n) o.n = v; else delete o.n;
+    if (!Object.keys(o).length) delete CONTENT[scope].tiles[key];
+    ok = await saveTier(scope);
+  } else if (type === 'card') {
+    const v = $('#ed-text').value.trim();
+    const c = cardItems(scope, editing.cat).find(x => x.id === key);
+    const o = CONTENT[scope].cards[key] = CONTENT[scope].cards[key] || {};
+    if (v && v !== c.t) o.t = v; else delete o.t;
+    if (!Object.keys(o).length) delete CONTENT[scope].cards[key];
+    ok = await saveTier(scope);
+  } else if (type === 'pool') {
+    const lines = $('#ed-pool').value.split('\n').map(s => s.trim()).filter(Boolean);
+    if (lines.length) CONTENT[scope].pools[key] = lines; else delete CONTENT[scope].pools[key];
+    ok = await saveTier(scope);
+  }
+  $('#edit-status').textContent = ok ? 'Saved.' : 'Save failed — is save.py running?';
+  if (ok) { render(); closeEditor(); }
+}
+
+async function revertEditor() {
+  if (!editing) return;
+  const { scope, type, key } = editing;
+  if (!confirm('Remove your override? The built-in text comes back.')) return;
+  if (type === 'tile') delete CONTENT[scope].tiles[key];
+  else if (type === 'card') delete CONTENT[scope].cards[key];
+  else if (type === 'pool') delete CONTENT[scope].pools[key];
+  if (await saveTier(scope)) { render(); closeEditor(); }
+  else $('#edit-status').textContent = 'Save failed — is save.py running?';
+}
+
+/* ---------- chrome ---------- */
+function renderChrome() {
+  $('#scopes').innerHTML = SCOPES.map(s =>
+    `<a class="sc${s === curScope ? ' on' : ''}" href="#/${esc(s)}">${s === 'shared' ? '🌍 ' : '🏙️ '}${esc(scopeName(s))}</a>`).join('');
+  const parts = [
+    `<a href="#/">Board room</a>`,
+    curScope && `<a href="#/${esc(curScope)}">${esc(scopeName(curScope))}</a>`,
+    curCat && `<a href="#/${esc(curScope)}/${esc(curCat)}">${esc(catName(curScope, curCat))}</a>`,
+    curKey && `<span>${esc(curKey)}</span>`,
+  ].filter(Boolean);
+  $('#crumbs').innerHTML = parts.join('<span class="csep">/</span>');
+}
+
+/* ---------- router ---------- */
+function render() {
+  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  const [scope, cat, key] = parts;
+  if (scope && !SCOPES.includes(scope)) { location.hash = '#/'; return; }
+  curScope = scope || null; curCat = cat || null; curKey = key || null;
+  renderChrome();
+  if (!scope) return renderHome();
+  if (!cat) return renderScope(scope);
+  renderList(scope, cat);
+  if (key) openEditor(scope, cat, key);
+}
+
+/* ---------- delegated events ---------- */
+document.addEventListener('click', async e => {
+  if (e.target.closest('[data-close]')) return closeEditor();
+  if (e.target === $('#dlg-edit')) return closeEditor(); // backdrop
+  const del = e.target.closest('[data-del]');
+  if (del) {
+    const { del: kind, scope, name } = del.dataset;
+    if (!confirm(`Delete ${name}?`)) return;
+    await removeFile(uploadDir(kind, scope), name);
+    if (kind === 'audio') {
+      const m = MANIFEST[scope];
+      for (const label in m) m[label] = m[label].filter(f => f !== name);
+      await postJSON(audioManifestUrl(scope), m);
+    } else {
+      for (const k in IMAGES[scope]) if (IMAGES[scope][k] === name) delete IMAGES[scope][k];
+      await postJSON(imagesUrl(scope), IMAGES[scope]);
+    }
+    return render();
+  }
+  if (e.target.closest('#edit-save')) return saveEditor();
+  if (e.target.closest('#edit-revert')) return revertEditor();
+  const row = e.target.closest('[data-open]');
+  if (row && !e.target.closest('.dlg')) {
+    const cat = curCat;
+    location.hash = '#/' + [curScope, cat, row.dataset.open].map(encodeURIComponent).join('/');
+  }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#dlg-edit').hidden) closeEditor(); });
+
+document.addEventListener('change', async e => {
+  const inp = e.target;
+  if (inp.type !== 'file' || !inp.dataset.up) return;
+  const { up, scope, label } = inp.dataset;
+  if (up === 'images') {
+    const f = inp.files[0];
+    if (f && await upload(uploadDir('images', scope), f)) {
+      IMAGES[scope][label] = f.name;
+      await postJSON(imagesUrl(scope), IMAGES[scope]);
+    }
+  } else {
+    const m = MANIFEST[scope];
+    let added = false;
+    for (const f of inp.files) {
+      if (await upload(uploadDir('audio', scope), f)) {
+        (m[label] = m[label] || []).includes(f.name) || m[label].push(f.name);
+        added = true;
+      }
+    }
+    if (added) await postJSON(audioManifestUrl(scope), m);
+  }
+  if (!$('#dlg-edit').hidden && editing) {
+    /* refresh the widgets in place without discarding unsaved text edits */
+    const keep = { n: $('#ed-name')?.value, t: $('#ed-text')?.value, p: $('#ed-pool')?.value };
+    openEditor(editing.scope, editing.cat, editing.key);
+    if (keep.n != null && $('#ed-name')) $('#ed-name').value = keep.n;
+    if (keep.t != null && $('#ed-text')) $('#ed-text').value = keep.t;
+    if (keep.p != null && $('#ed-pool')) $('#ed-pool').value = keep.p;
+  } else render();
 });
 
-$('#btn-save').onclick = async () => {
-  const ok = await postJSON('content.json', CONTENT);
-  $('#savemsg').textContent = ok ? 'Saved. Refresh the game to see it.' : 'Save failed — is save.py running?';
-  if (ok) setDirty(false);
-};
-$('#btn-discard').onclick = () => location.reload();
+window.addEventListener('hashchange', () => { if (!$('#dlg-edit').hidden) closeEditor(); render(); });
 
 /* ---------- boot ---------- */
 (async () => {
-  [CONTENT, IMAGES, MANIFEST] = await Promise.all([
-    getJSON('content.json', null), getJSON('images.json', null), getJSON('audio/manifest.json', null),
-  ]);
-  CONTENT = CONTENT && typeof CONTENT === 'object' ? { tiles: CONTENT.tiles || {}, cards: CONTENT.cards || {} } : { tiles: {}, cards: {} };
-  IMAGES = IMAGES && typeof IMAGES === 'object' ? IMAGES : {};
-  MANIFEST = MANIFEST && typeof MANIFEST === 'object' ? MANIFEST : {};
+  for (const id of Object.keys(BOARDS)) {
+    BOARD[id] = { board: BOARDS[id].board.map(t => ({ ...t })), chance: BOARDS[id].chance, chest: BOARDS[id].chest };
+    assignLabels(BOARD[id].board);
+  }
+  await Promise.all(SCOPES.map(async scope => {
+    const [content, manifest] = await Promise.all([
+      getJSON(contentUrl(scope), null), getJSON(audioManifestUrl(scope), null),
+    ]);
+    CONTENT[scope] = content && typeof content === 'object'
+      ? { tiles: content.tiles || {}, cards: content.cards || {}, pools: content.pools || {} } : EMPTY();
+    MANIFEST[scope] = manifest && typeof manifest === 'object' ? manifest : {};
+    setContentData(scope, CONTENT[scope]);
+  }));
+  await Promise.all(Object.keys(BOARDS).map(async id => {
+    const im = await getJSON(imagesUrl(id), null);
+    IMAGES[id] = im && typeof im === 'object' ? im : {};
+  }));
   render();
 })();

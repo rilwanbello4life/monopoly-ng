@@ -38,6 +38,8 @@
       <div id="boardart" aria-hidden="true"><span id="artword"></span><i class="ring"></i><i class="ring r2"></i></div>
       <div id="toklayer" aria-hidden="true"></div>
       <div id="cardfly" aria-hidden="true"></div>
+      <!-- action feed: "who did what" banner, raised by ui.js on every action -->
+      <div id="banner" role="status" aria-live="polite"></div>
       <div id="centre">
         <p id="prompt" aria-live="polite"></p>
         <div id="dice" role="button" tabindex="0" aria-label="Dice — click to roll"></div>
@@ -144,6 +146,8 @@
 
 <div id="toast" role="status"></div>
 
+<!-- serving from an object store? uncomment and set it before the modules load:
+<script>window.__ASSET_BASE__ = 'https://your-bucket/'</script> -->
 <script type="module" src="ui.js"></script>
 </body>
 </html>

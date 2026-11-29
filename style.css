@@ -480,6 +480,8 @@ body.admin { display: block; min-height: 100vh; background: var(--bg); color: va
 .cardacts button.ghost:hover { background: #e2dac6; border-color: #55705f }
 .aconfirm { font-size: 13.5px; line-height: 1.45; text-align: center; margin-top: 14px; color: #1a2226 }
 .aconfirm b { font-weight: 800 }
+/* raise-funds / make-an-offer row inside a deed you can't yet afford */
+.cardacts.raise { margin-top: 8px }
 
 /* auction panel */
 .auctionbox { width: min(360px, 92vw) }
@@ -599,3 +601,212 @@ body.admin { display: block; min-height: 100vh; background: var(--bg); color: va
   white-space: nowrap; pointer-events: none; animation: mchg 1.1s ease-out forwards }
 .mchg.up { color: var(--green) } .mchg.down { color: var(--red) }
 @keyframes mchg { 0% { opacity: 0; transform: translateY(6px) } 25% { opacity: 1 } 100% { opacity: 0; transform: translateY(-14px) } }
+
+/* ===== two-tier board room: drill-down, popups, badges ===== */
+.scopes { display: inline-flex; gap: 6px; flex-wrap: wrap; margin-right: 14px }
+.sc { font-size: 12px; padding: 4px 11px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); text-decoration: none }
+.sc:hover { border-color: var(--gold) }
+.sc.on { background: var(--gold); border-color: var(--gold); color: #14201a; font-weight: 700 }
+.backlink { font-size: 13px }
+.crumbs { margin-top: 10px; font-size: 12px; color: var(--dim) }
+.crumbs a { color: var(--gold2); text-decoration: none }
+.crumbs a:hover { text-decoration: underline }
+.csep { margin: 0 7px; color: #46564e }
+
+.catgrid { max-width: 1060px; margin: 0 auto; padding: 14px 18px 40px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px }
+.catcard { display: flex; flex-direction: column; gap: 6px; padding: 16px; border: 1px solid var(--line);
+  border-radius: 12px; background: var(--panel); text-decoration: none; color: var(--ink); transition: border-color .15s, transform .15s }
+.catcard:hover { border-color: var(--gold); transform: translateY(-2px) }
+.catcard b { font-size: 15px; color: var(--gold) }
+.caticon { font-size: 22px }
+.catdesc { font-size: 12px; color: var(--dim); line-height: 1.45 }
+.catcount { font-size: 11px; color: #5c6b63; margin-top: auto }
+
+#admin-main { max-width: 1060px; margin: 0 auto; padding: 0 18px 40px }
+#admin-main .arow { padding: 12px 10px; margin: 0 -10px; border-radius: 8px }
+.arow.click { cursor: pointer }
+.arow.click:hover { background: rgba(255,255,255,.03) }
+.cardtext { font-weight: 500; line-height: 1.4 }
+
+.badge { font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em;
+  border-radius: 4px; padding: 2px 6px; vertical-align: 2px }
+.b-state { background: rgba(233,196,106,.16); color: var(--gold) }
+.b-shared { background: rgba(127,179,213,.16); color: #9cc4e0 }
+.b-none { background: rgba(255,255,255,.06); color: var(--dim) }
+
+.adminbox { max-width: 620px; width: 92vw }
+.adminbox h2 { padding-top: 18px }
+.fld { display: block; margin: 10px 0; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim) }
+.fld .ain, .aint { display: block; width: 100%; margin-top: 5px }
+.aint { background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 8px;
+  padding: 9px 11px; font: inherit; font-size: 14px; resize: vertical }
+.aint:focus { outline: 2px solid var(--gold); border-color: transparent }
+.aint.mono { font-family: ui-monospace, monospace; font-size: 13px }
+.poolview { border: 1px dashed var(--line); border-radius: 8px; padding: 8px 11px; font-size: 13px; line-height: 1.7 }
+.editfoot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap }
+.editstatus { font-size: 12px; color: var(--green); margin-right: auto }
+
+/* ===== phrase pools in the game: banter log line + card flavor ===== */
+.l-banter { color: #c8b273; font-style: italic }
+.l-banter::before { content: '💬 '; font-style: normal }
+.cf-flavor { margin: 8px 2px 0; font-size: 12px; font-style: italic; color: #c8b273; line-height: 1.5 }
+
+/* ===== action feed: nothing happens silently =====
+   Every action — anyone's — raises a banner over the board naming the actor,
+   floats an emoji above their token, and pulses the tile it happened on. */
+#banner {
+  position: absolute; left: 50%; top: 1.5%; transform: translateX(-50%);
+  z-index: 9; pointer-events: none; display: flex; align-items: center; gap: 10px;
+  max-width: 88%; padding: 9px 18px; border-radius: 999px;
+  background: rgba(12,18,22,.94); border: 1px solid var(--gold);
+  box-shadow: 0 10px 30px rgba(0,0,0,.6), 0 0 20px rgba(233,196,106,.22);
+  font-size: clamp(12px, calc(var(--board) * .021), 16px); font-weight: 600;
+  opacity: 0; visibility: hidden; white-space: nowrap;
+}
+#banner.on { visibility: visible; animation: bannerIn .3s cubic-bezier(.2,.9,.3,1.25) forwards }
+#banner.out { animation: bannerOut .3s ease-in forwards }
+@keyframes bannerIn {
+  0% { opacity: 0; transform: translateX(-50%) translateY(-16px) scale(.8) }
+  100% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1) }
+}
+@keyframes bannerOut {
+  0% { opacity: 1; transform: translateX(-50%) translateY(0) }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-12px) }
+}
+.b-actor { display: inline-flex; align-items: center; gap: 7px; flex: none; font-size: 1.05em }
+.b-ico { font-size: 1.25em; flex: none; animation: icoPop .45s cubic-bezier(.2,.9,.3,1.5) }
+@keyframes icoPop { 0% { transform: scale(0) rotate(-25deg) } 100% { transform: scale(1) } }
+.b-txt { color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis }
+
+/* the actor's token pops an emoji, and a bankrupt one fades out of the board */
+.tokpop {
+  position: absolute; left: 50%; bottom: 85%; transform: translateX(-50%);
+  font-size: .95em; pointer-events: none; z-index: 2;
+  animation: tokpop 1.2s ease-out forwards;
+}
+@keyframes tokpop {
+  0% { opacity: 0; transform: translate(-50%, 8px) scale(.4) }
+  25% { opacity: 1; transform: translate(-50%, -6px) scale(1.25) }
+  100% { opacity: 0; transform: translate(-50%, -30px) scale(1) }
+}
+.tok.dead { opacity: .3; filter: grayscale(1); transition: opacity .8s, filter .8s }
+
+/* tiles react to what happened on them: building green-pops, mortgaging reddens */
+@keyframes buildpop {
+  0% { box-shadow: 0 0 0 4px var(--green), 0 0 22px rgba(111,185,138,.65); transform: scale(1) }
+  40% { transform: scale(1.09) }
+  100% { box-shadow: 0 0 0 0 transparent; transform: scale(1) }
+}
+.tile.buildpop { animation: buildpop .9s ease-out; z-index: 3 }
+@keyframes mortpop {
+  0% { box-shadow: 0 0 0 4px var(--red), 0 0 22px rgba(231,111,81,.6) }
+  100% { box-shadow: 0 0 0 0 transparent }
+}
+.tile.mortpop { animation: mortpop 1s ease-out }
+
+/* a fresh auction bid pops the lead line in the auction room */
+@keyframes aucpop { 0% { transform: scale(1.15); color: #fff } 100% { transform: scale(1) } }
+.auchigh.aucpop { animation: aucpop .5s ease-out }
+
+/* money in motion: a labelled coin glides from the payer's token to the
+   owner's, then pops away where it lands — rent is never silent */
+.mfly {
+  position: absolute; z-index: 7; pointer-events: none; margin: -1em 0 0 -1.6em;
+  display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+  background: rgba(12,18,22,.94); border: 1px solid var(--gold); border-radius: 999px;
+  padding: 3px 10px; font-size: calc(var(--board) * .02); font-weight: 700; color: var(--gold2);
+  box-shadow: 0 6px 16px rgba(0,0,0,.5), 0 0 12px rgba(233,196,106,.25);
+  transition: left .9s cubic-bezier(.45,.05,.35,1), top .9s cubic-bezier(.45,.05,.35,1);
+  animation: mflyIn .3s ease-out;
+}
+@keyframes mflyIn { 0% { transform: scale(.3); opacity: 0 } 100% { transform: scale(1); opacity: 1 } }
+.mfly.land { animation: mflyLand .5s ease-out forwards }
+@keyframes mflyLand {
+  0% { transform: scale(1.3); box-shadow: 0 6px 16px rgba(0,0,0,.5), 0 0 26px rgba(233,196,106,.8) }
+  55% { transform: scale(1.05); opacity: 1 }
+  100% { transform: scale(.9); opacity: 0 }
+}
+
+/* the turn chip announces each new driver */
+@keyframes turnpop { 0% { box-shadow: 0 0 0 6px rgba(233,196,106,.45) } 100% { box-shadow: 0 0 0 0 transparent } }
+#turnchip.turnpop { animation: turnpop .8s ease-out }
+
+/* the CDA tile: a plain lettered mark, like the Chance question mark —
+   muted blue, no object, so it can't be mistaken for a playing piece */
+.tile .ticon.cda {
+  font-weight: 900; font-size: calc(var(--board) * .03); color: #3d6a88;
+  letter-spacing: .05em; text-shadow: 0 1px 0 rgba(255,255,255,.6);
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+/* ===== auction theatre: every step of the bidding is visible ===== */
+/* the auction room keeps the board in view — gavels and stamps are part of it */
+#dlg-auction { background: rgba(5,9,11,.3); backdrop-filter: none }
+
+/* the driver whose call it is: a gold ring pulses on their token */
+.tok.bidding::after {
+  content: ''; position: absolute; inset: -32%; border: 2px solid var(--gold);
+  border-radius: 50%; pointer-events: none; animation: bidring 1s ease-in-out infinite;
+}
+@keyframes bidring {
+  0%, 100% { transform: scale(.8); opacity: .95 }
+  50% { transform: scale(1.2); opacity: .2 }
+}
+
+/* every bid lands with a gavel swung down onto the lot */
+.gavel {
+  position: absolute; z-index: 8; pointer-events: none;
+  font-size: calc(var(--board) * .055); filter: drop-shadow(0 4px 6px rgba(0,0,0,.5));
+  animation: gavelhit .85s cubic-bezier(.5,.05,.3,1.4) forwards;
+}
+@keyframes gavelhit {
+  0% { opacity: 0; transform: translate(-50%, -160%) rotate(-75deg) }
+  45% { opacity: 1; transform: translate(-50%, -50%) rotate(10deg) }
+  62% { transform: translate(-50%, -50%) rotate(-5deg) }
+  78% { transform: translate(-50%, -50%) rotate(0) }
+  100% { opacity: 0; transform: translate(-50%, -70%) rotate(0) }
+}
+
+/* the win gets a SOLD stamp pressed over the tile, a beat after the gavel */
+.soldstamp {
+  position: absolute; z-index: 9; pointer-events: none;
+  font-weight: 900; letter-spacing: .14em; font-size: calc(var(--board) * .024);
+  color: var(--red); border: 3px solid var(--red); border-radius: 6px; padding: 3px 10px;
+  background: rgba(244,241,232,.94); box-shadow: 0 6px 18px rgba(0,0,0,.5);
+  animation: soldstamp 1.5s ease-out forwards;
+}
+@keyframes soldstamp {
+  0% { opacity: 0; transform: translate(-50%, -50%) rotate(-14deg) scale(3.2) }
+  22% { opacity: 1; transform: translate(-50%, -50%) rotate(-14deg) scale(1) }
+  32% { transform: translate(-50%, -50%) rotate(-14deg) scale(1.1) }
+  42% { transform: translate(-50%, -50%) rotate(-14deg) scale(1) }
+  82% { opacity: 1 }
+  100% { opacity: 0; transform: translate(-50%, -50%) rotate(-14deg) scale(1) }
+}
+
+/* the call line slides in whenever the turn moves to the next bidder */
+@keyframes aucslide { 0% { transform: translateX(-16px); opacity: 0 } 100% { transform: none; opacity: 1 } }
+.aucturn.aucslide { animation: aucslide .35s ease-out }
+
+/* ===== your own deed is actionable: every move listed, locked ones greyed ===== */
+#card-own-acts { margin-top: 14px; border-top: 1px dashed #d8d2c2; padding-top: 10px }
+.oahead { font-size: 10px; letter-spacing: .22em; text-transform: uppercase; color: #7d8a80; font-weight: 800; margin-bottom: 8px }
+.oarow { margin: 7px 0 }
+.oarow button {
+  display: block; width: 100%; text-align: left;
+  background: #efe9da; border: 1px solid #7d8f83; border-radius: 8px; color: #1a2226;
+  font-weight: 600; padding: 9px 12px; font-size: 13px;
+}
+.oarow button:hover { background: #e2dac6; border-color: #55705f }
+.oarow button:disabled, .mact button:disabled { opacity: .5; cursor: default; box-shadow: none }
+.oarow button:disabled:hover { background: #efe9da; border-color: #7d8f83 }
+/* the short reason under a greyed move — a locked button explains itself */
+.oawhy { display: block; font-size: 11.5px; color: #a0522d; margin-top: 4px; line-height: 1.4 }
+.coatip { margin-top: 12px; font-size: 12px; color: #7d8a80; font-style: italic; text-align: center }
+/* the same rule outside the deed: centre actions and the auction room */
+.actwhy { width: 100%; font-size: 11.5px; color: var(--gold2); text-align: center; line-height: 1.4 }
+.aucwhy { margin-top: 8px; font-size: 12px; color: #a0522d; text-align: center; line-height: 1.4 }
+/* holdings manager: each action carries its own reason line */
+.mact { display: inline-flex; flex-direction: column; gap: 3px; max-width: 100% }
+.mact .oawhy { color: var(--red); font-size: 10.5px; max-width: 170px }

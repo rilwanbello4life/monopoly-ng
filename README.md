@@ -107,34 +107,56 @@ cooler.)
 
 Every moment has a **standardized label** — `property-pink-1-rent`,
 `chance-go-jail` (the "Entamot!" beat), `chance-poor-tax` (the "Yubi, yahu
-abi?" agbero beat), `hub-2-arrive`, `win`, `bust`… Drop sound files into
-`audio/` and list them in `audio/manifest.json` under the label; the game
-picks one at random each time. No file, no sound — it never breaks. The 🔊
-button mutes and remembers it. `audio/README.md` documents all 137 labels and
-which tile/card each one belongs to. You don't have to edit the manifest by
-hand: the board room (`admin.html`) uploads the file and wires the label for
-you.
+abi?" agbero beat), `hub-2-arrive`, `win`, `bust`… Sounds live in two tiers:
+`audio/shared/manifest.json` for board-agnostic labels (game events, tokens)
+and `audio/states/<board>/manifest.json` for that board's tiles and cards;
+files sit beside their manifest. The game checks the board's manifest first,
+then shared. No file, no sound — it never breaks. The 🔊 button mutes and
+remembers it. `audio/README.md` documents every label and which tile/card it
+belongs to. You don't have to edit manifests by hand: the board room
+(`admin.html`) uploads the file and wires the label for you.
+
+## Phrase pools — slang and jokes that play
+
+The same label namespace also carries **text**: each tier can hold pools of
+pidgin lines under `event.<label>` (shown in the log beside the sound),
+`card.chance.flavor` / `card.chest.flavor` (a line under the drawn card) and
+`toast.<name>`. A state pool wins over the shared pool; no pool, no line.
+So "Banana Island no be for everybody" can be a Lagos-only caption while the
+generic "Oga has bought!" stays shared. Managed in the board room, resolved by
+the same `content.js` the game uses.
 
 ## The board room (management backend)
 
-Open **http://localhost:8123/admin.html** while `save.py` is running. Every
-property, hub, bill, special tile, Chance card, CDA card and token is a row
-you can manage:
+Open **http://localhost:8123/admin.html** while `save.py` is running. It is a
+drill-down: pick a **scope** (🌍 Shared — content for every board — or a
+state), then a **section** (a colour group, the Chance deck, the CDA deck,
+hubs & bills, phrase pools, token sounds…), then an **item** — edits open in
+a popup, browser-back works, and every row shows the *original Monopoly*
+reference beside your version plus a badge saying which tier currently wins
+(state → shared → built-in, exactly how the game resolves it).
 
-- **Text** — rename any tile, rewrite any card. Each row shows the *original
-  Monopoly* name and text beside your version, so every state board can be
-  checked against the source. Edits save to `content.json` and the game merges
-  them over the board data at start — the source files stay the untouched
-  reference.
-- **Sounds** — each row lists its label and its uploaded files; upload (any
-  audio file) or delete right there. The manifest updates itself.
-- **Photos** — properties, hubs and bills take an image; it shows greyed on
-  the property card in the game. Stored in `images/` + `images.json`.
+- **Text** — rename any tile, rewrite any card, per scope. A state edit
+  overrides the shared one; "Revert" drops back down a tier.
+- **Sounds** — upload/delete per label; the right tier's manifest updates
+  itself.
+- **Photos** — tile photos upload to the state scope and show greyed on the
+  property card in the game.
+- **Phrase pools** — one line per row, with the shared fallback shown.
 
-`save.py` serves it all: `POST /content.json`, `/images.json`,
-`/audio/manifest.json`, raw uploads via `POST /file?dir=audio|images&name=…`
-(basename-sanitized, size-capped) and `POST /api/delete` which unlinks the
-file and un-references it from the manifests.
+Saves are per item and write only that item's tier file
+(`POST /content/<scope>.json`, `/audio/<scope>/manifest.json`,
+`/images/states/<board>.json`), raw uploads go to `POST /file?dir=…`
+(allowlisted dirs, sanitized basenames, size-capped), and `POST /api/delete`
+unlinks the file and un-references it from the right manifest only.
+
+## Object-store ready
+
+`paths.js` is the single owner of every content/asset URL; reads are plain
+static GETs under `content/`, `audio/`, `images/`. To serve the game from an
+object store, upload those three directories **verbatim** and set
+`window.__ASSET_BASE__ = 'https://your-bucket/'` in the HTML before the
+modules load. Only the admin's writes need a server.
 
 ## Landing, deeds and auctions
 
@@ -212,20 +234,28 @@ speed-up rules lean on too — in simulation only ~12% of games need the cap.
 ## The game is plain files, no framework
 
     index.html          entry — layout, dialogs, one module script tag
-    admin.html          the board room: edit cards/properties, upload sounds & photos
+    admin.html          the board room: drill-down management, popup editors
     admin.js            board room logic (talks to save.py's admin endpoints)
     style.css           the look: dark chrome, felt board, cream tiles
     engine.js           rules only: Game class, events, no DOM — testable in node
     ai.js               the computer drivers: buy, build, trade, jail choices
     ui.js               flow screens, rendering, dialogs, storage, matchmaking
     tokens.js           the 18 playable objects (shared by game + board room)
+    paths.js            every content/asset URL in one place; __ASSET_BASE__
+                        switches reads to an object store
+    content.js          two-tier merge (state > shared > board defaults),
+                        phrase-pool resolution, image resolution — no DOM
     boards/REFERENCE.md the master 40-tile spec every city board copies
+    boards/index.js     board registry + BOARD_META (colours, group names)
     boards/lagos.js     the Lagos board: names, prices, rents, cards — every tile
                         and card carries `ref`, the ORIGINAL Monopoly text
-    content.json        your text edits from the board room (merged over the board)
-    images.json         which photo belongs to which tile label
-    audio/manifest.json label → sound files, for the banter
+    content/shared.json         shared tier: pools + text for every board
+    content/states/<id>.json    state tier: tile/card overrides + state pools
+    audio/shared/…              event + token sounds, manifest beside files
+    audio/states/<id>/…         that board's tile + card sounds
+    images/states/<id>.json     which photo belongs to which tile label
     test/sim.mjs        headless: node test/sim.mjs — runs full games, checks rules
+    test/content.mjs    headless: tier precedence, keying, pools, paths
 
 The engine talks to the UI through events (`log`, `dice`, `card`, `move`,
 `state`, `over`), so the rules run headless in node and the UI never touches

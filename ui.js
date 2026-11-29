@@ -1,15 +1,18 @@
 /* ui.js — flow screens, board rendering, dialogs, storage. Rules live in engine.js,
    driver AI in ai.js, boards in boards/*.js. No framework, no inline handlers. */
-import { Game, SCALE, fmt, JAIL_PAY, assignLabels } from './engine.js';
-import { G, GROUP_NAMES } from './boards/lagos.js';
-import { BOARDS } from './boards/index.js';
+import { Game, SCALE, fmt, JAIL_PAY, HOUSE_MAX } from './engine.js';
+import { BOARDS, BOARD_META } from './boards/index.js';
 import { aiStep } from './ai.js';
-import { loadAudio, play, isMuted, toggleMute } from './audio.js';
+import { loadAudio, setAudioBoard, play, isMuted, toggleMute } from './audio.js';
+import { loadShared, loadState, loadImageManifest, applyContent, drawLine, imageUrl } from './content.js';
 import { TOKENS, TOKANIM, slugOf } from './tokens.js';
 
 const $ = s => document.querySelector(s);
 const SKINS = [['clay', 'Clay'], ['gold', 'Gold'], ['adinkra', 'Adinkra'], ['jade', 'Jade'], ['onyx', 'Onyx'], ['cowrie', 'Cowrie']];
 const PC = ['#e9c46a', '#e76f51', '#6fb98a', '#7fb3d5']; // player colours, readable on cream tiles
+/* colour bands + group names always come from the current board's meta */
+const BG = () => BOARD_META[boardId].G;
+const BGN = () => BOARD_META[boardId].GROUP_NAMES;
 
 let game = null;
 let me = { name: '', token: '🛵', dice: 'clay' };
@@ -17,35 +20,9 @@ let flowStep = 'signup', boardId = 'lagos', mode = 'solo', roster = [];
 let tr = null;            // trade being built: {t, x}
 let aiTimer = null;
 
-/* content overrides + images, curated in admin.html and stored beside the game.
-   tiles are keyed by their standardized label (property-pink-1…), cards by
-   "deck:index" (chance:8). Missing files simply mean no overrides. */
-let CONTENT = { tiles: {}, cards: {} };
-let IMAGES = {};
-async function loadContent() {
-  try {
-    const r = await fetch('content.json', { cache: 'no-store' });
-    if (r.ok) CONTENT = Object.assign({ tiles: {}, cards: {} }, await r.json());
-  } catch (e) {}
-  try {
-    const r = await fetch('images.json', { cache: 'no-store' });
-    if (r.ok) IMAGES = await r.json();
-  } catch (e) {}
-}
-loadContent();
-
-/* clone the board data and layer the admin's edits over it, so the source
-   files stay the untouched reference and every game starts from the edits */
-function applyContent(b) {
-  const board = b.board.map(t => ({ ...t }));
-  const chance = b.chance.map(c => ({ ...c }));
-  const chest = b.chest.map(c => ({ ...c }));
-  assignLabels(board);
-  board.forEach(t => { const o = CONTENT.tiles[t.label]; if (o) Object.assign(t, o); });
-  chance.forEach((c, i) => { const o = CONTENT.cards['chance:' + i]; if (o) Object.assign(c, o); });
-  chest.forEach((c, i) => { const o = CONTENT.cards['chest:' + i]; if (o) Object.assign(c, o); });
-  return { board, chance, chest };
-}
+/* content overrides, phrase pools and images come from content.js — two tiers
+   (shared + this board's state), keyed by label / card id. Missing files
+   simply mean defaults; the game never waits on a tier that isn't there. */
 
 /* ================= flow ================= */
 function showScreen(id) {
@@ -76,7 +53,13 @@ function renderFlow() {
     flow(`${head('Pick your state')}<p class="fnote">The whole board is that city — its areas, hubs, bills and happenings.</p>` +
       Object.keys(BOARDS).map(id => `<button class="fcard" data-board="${id}">
         <span class="pickname">${BOARDS[id].name}</span><span class="picksub">${BOARDS[id].sub}</span></button>`).join(''));
-    $('#flowcard').querySelectorAll('[data-board]').forEach(b => b.onclick = () => { boardId = b.dataset.board; flowStep = 'gear'; renderFlow(); });
+    $('#flowcard').querySelectorAll('[data-board]').forEach(b => b.onclick = () => {
+      boardId = b.dataset.board;
+      /* warm this board's tiers while the player picks tokens — startGame awaits
+         these too, so a fast clicker still gets every edit */
+      loadState(boardId); loadImageManifest(boardId); setAudioBoard(boardId);
+      flowStep = 'gear'; renderFlow();
+    });
   } else if (flowStep === 'gear') {
     flow(`${head('Choose your token and dice')}<p class="fnote">Defaults are set — you can still change them before the game starts.</p>
       <div class="frow">${TOKENS.map(t => `<button class="chip${me.token === t[0] ? ' on' : ''}" data-tok="${t[0]}">${t[0]} ${t[1]}</button>`).join('')}</div>
@@ -138,12 +121,12 @@ async function findGame() {
     startGame(roster.length - 1, true);
   } else {
     flowStep = 'mode'; renderFlow();
-    toast('No one at the table yet — play solo or search again.');
+    banterToast('pool-empty', 'No one at the table yet — play solo or search again.');
   }
 }
 
 /* ================= game start ================= */
-function startGame(extra, fromPool) {
+async function startGame(extra, fromPool) {
   const players = [{ name: me.name, token: me.token, ai: false }];
   if (fromPool) { players.length = 0; players.push(...roster.map(r => ({ ...r, ai: false }))); }
   else if (mode === 'solo') {
@@ -154,8 +137,10 @@ function startGame(extra, fromPool) {
     for (let i = 0; i < extra; i++) players.push({ name: `Player ${i + 2}`, token: TOKENS[i + 1][0], ai: false });
   }
   const b = BOARDS[boardId];
-  const c = applyContent(b);
+  await Promise.all([loadShared(), loadState(boardId), loadImageManifest(boardId), setAudioBoard(boardId)]);
+  const c = applyContent(b, boardId);
   prevMoney = null;
+  moneyPending.clear();
   game = new Game({ board: c.board, chance: c.chance, chest: c.chest, players, jailName: b.jailName });
   wireGame(game);
   showScreen('game');
@@ -190,7 +175,13 @@ function showIntro() {
 /* ================= engine events ================= */
 function wireGame(g) {
   g.on('log', e => logLine(e.msg, e.kind));
-  g.on('sfx', label => play(label)); // localized banter — see audio/README.md
+  g.on('sfx', label => {
+    play(label); // localized banter — see audio/README.md
+    /* text pools share the audio label namespace (event.<label>): every moment
+       that can have a sound can have a slang line, from state or shared tier */
+    const line = drawLine(boardId, 'event.' + label);
+    if (line) logLine(line.text, 'banter');
+  });
   g.on('dice', e => { lastDiceAt = Date.now(); showDice(e.d1, e.d2); (window.__rollTimes || (window.__rollTimes = [])).push(lastDiceAt); });
   g.on('card', e => { pendingCard = e; }); // shown once the piece lands — see afterLanding
   /* the dice finish tumbling, hold half a second, then the piece starts moving */
@@ -206,8 +197,35 @@ function wireGame(g) {
   g.on('flash', i => { pulse(i, 'flash'); celebrateBuy(i); animHold = Date.now() + 1300; });
   g.on('glow', i => { pulse(i, 'glow'); animHold = Date.now() + 900; });
   g.on('shake', i => { pulse(i, 'hit'); animHold = Date.now() + 1100; });
+  g.on('action', e => showAction(e)); // the action feed — see below
+  g.on('transfer', e => {
+    /* every money movement flies a labelled coin: token → token between
+       drivers, or token ↔ tile for bank dealings (tax paid into the tax tile,
+       salary out of Start, buys/builds into an area, sells/mortgages out).
+       Timed on the next tick: a salary or tax transfer fires just before the
+       move event that sets blockUntil, so wait for the piece's real arrival;
+       a burst (pay-each, a build spree) staggers one coin per beat. */
+    if (e.from != null) moneyPending.add(e.from); // the balance row waits for its coin
+    if (e.to != null) moneyPending.add(e.to);
+    setTimeout(() => {
+      const wait = Math.max(0, blockUntil - Date.now()) + 250 + flyBurst * 220;
+      flyBurst++;
+      clearTimeout(flyBurstTimer);
+      flyBurstTimer = setTimeout(() => { flyBurst = 0; }, 600);
+      animHold = Math.max(animHold, Date.now() + wait + 1400); // let the coin land before the next move
+      setTimeout(() => {
+        /* a bank leg with no tile is card money: it rides on the deck at the
+           board's centre, where the card was just shown */
+        const bank = { x: 50, y: 50 };
+        const s = e.from == null ? (e.fromTile != null ? tileCenter(e.fromTile) : bank) : tokPos(game.players[e.from].pos, e.from);
+        const d = e.to == null ? (e.toTile != null ? tileCenter(e.toTile) : bank) : tokPos(game.players[e.to].pos, e.to);
+        flyCoin(s, d, e.amount, e.from, e.to);
+      }, wait);
+    }, 0);
+  });
   g.on('state', renderAll);
   g.on('turn', e => {
+    const tc = $('#turnchip'); tc.classList.remove('turnpop'); void tc.offsetWidth; tc.classList.add('turnpop');
     if (game.players[e.pi].ai) pumpAI();
     else if (mode === 'hotseat') handoff();
   });
@@ -227,11 +245,12 @@ function pumpAI() {
   if (!game || game.winner != null) return;
   const actor = game.phase === 'auction' ? game.players[game.auctionBidder()] : game.P;
   if (!actor.ai) return;
-  /* never act before the dice have settled, the piece has walked to its tile and
-     the landing action (buy / bill / card) has played — so each roll, move and
-     deal is watchable, even on a doubles chain (lastDiceAt+1900 covers a roll
-     that doesn't move the piece, e.g. failing to leave the jam) */
-  const gate = Math.max(blockUntil, animHold, lastDiceAt + 1900) - Date.now();
+  /* never act before the dice have settled, the piece has walked to its tile,
+     the landing action (buy / bill / card) has played and the action feed has
+     shown what was done — so each roll, move and deal is watchable, even on a
+     doubles chain (lastDiceAt+1900 covers a roll that doesn't move the piece,
+     e.g. failing to leave the jam) */
+  const gate = Math.max(blockUntil, animHold, lastDiceAt + 1900, feedEnd()) - Date.now();
   aiTimer = setTimeout(() => {
     if (aiStep(game)) pumpAI();
   }, Math.max(700, gate + 300));
@@ -294,16 +313,17 @@ function renderAxes() {
       const el = document.createElement('div');
       el.className = 'axis axis-' + s.cls;
       el.style.cssText = s.pos(a, b);
-      el.style.background = `linear-gradient(${s.dir}, ${G[g]}e6, ${G[g]}99)`;
+      el.style.background = `linear-gradient(${s.dir}, ${BG()[g]}e6, ${BG()[g]}99)`;
       el.textContent = axes[g] || '';
       $('#board').appendChild(el);
     });
   });
 }
-const CORNER_ICON = { 0: '🏁', 10: '🚗', 20: '🅿️', 30: '👮' };
-/* Chance shows a question mark; the CDA (Community Chest) tile a carry bag —
-   both overridable by a photo uploaded for that tile in the board room. */
-const TILE_ICON = { chance: '?', chest: '🛍️' };
+const CORNER_ICON = { 0: '🏁', 10: '⛓️', 20: '🅿️', 30: '👮' }; // Kirikiri is the prison, not a parking spot
+/* Chance shows a question mark; the CDA (Community Chest) tile its plain
+   lettered mark — deliberately not an object, so it never reads as a piece.
+   Both overridable by a photo uploaded for that tile in the board room. */
+const TILE_ICON = { chance: '?', chest: 'CDA' };
 
 function buildBoard() {
   const board = $('#board');
@@ -317,11 +337,12 @@ function buildBoard() {
     el.style.cssText = gridPos(i);
     el.dataset.i = i;
     el.setAttribute('aria-label', b.n);
+    const cardArt = (b.t === 'chance' || b.t === 'chest') ? imageUrl(boardId, b.label) : null;
     const art = CORNER_ICON[i] ? `<div class="ticon">${CORNER_ICON[i]}</div>`
       : (b.t === 'chance' || b.t === 'chest')
-        ? (IMAGES[b.label]
-          ? `<img class="tileimg" src="images/${encodeURIComponent(IMAGES[b.label])}" alt="" loading="lazy">`
-          : `<div class="ticon ${b.t === 'chance' ? 'qmark' : ''}">${TILE_ICON[b.t]}</div>`)
+        ? (cardArt
+          ? `<img class="tileimg" src="${cardArt}" alt="" loading="lazy">`
+          : `<div class="ticon ${b.t === 'chance' ? 'qmark' : 'cda'}">${TILE_ICON[b.t]}</div>`)
         : '';
     el.innerHTML = `<div class="band"></div><div class="tname">${b.n}</div>
       <div class="tprice">${(b.t === 'p' || b.t === 'tax') ? fmt(b.p * SCALE) : b.t === 'rail' ? fmt(200 * SCALE) : b.t === 'util' ? fmt(150 * SCALE) : ''}</div>
@@ -352,11 +373,122 @@ function celebrateBuy(i) {
   setTimeout(() => pop.remove(), 1300);
 }
 
+/* ---------- action feed: every move gets a visible cue ----------
+   Any player's action — buy, build, bid, trade, rent, jail — raises a banner
+   over the board naming the actor, pops an emoji above their token and makes
+   the tile(s) involved react. Actions queue so a burst (bid, bid, win) plays
+   one at a time; pumpAI waits on feedEnd() so nothing happens silently. */
+const ACT_ICON = {
+  buy: '💰', bid: '🔨', auction: '🔨', sold: '🔨', pass: '✖️', nobid: '🚫', build: '🏗️', sell: '🏚️',
+  mortgage: '📉', redeem: '🏦', trade: '🤝', rent: '💸', tax: '🧾', jail: '⛓️', free: '🕊️', bust: '💥', gain: '💵',
+};
+const ACT_HOLD = 1200, ACT_OUT = 300; // banner stays, then fades; the feed drains at this pace
+let actQ = [], actPlaying = false, bannerTimer = null;
+function feedEnd() { return Date.now() + (actQ.length + (actPlaying ? 1 : 0)) * (ACT_HOLD + ACT_OUT); }
+function showAction(e) {
+  actQ.push(e);
+  if (actQ.length > 5) actQ.splice(0, actQ.length - 5); // never lag far behind the game
+  if (!actPlaying) playAction();
+}
+function playAction() {
+  const e = actQ.shift();
+  actPlaying = !!e;
+  if (!e) return;
+  const el = $('#banner'), p = e.pi != null ? game.players[e.pi] : null; // nobid has no actor
+  const actor = p ? `<span class="b-actor"><span class="odot" style="background:${PC[e.pi]}"></span>${esc(p.token)} <b style="color:${PC[e.pi]}">${esc(p.name)}</b></span>` : '';
+  el.innerHTML = `${actor}
+    <span class="b-ico">${ACT_ICON[e.kind] || '•'}</span><span class="b-txt">${esc(e.text)}</span>`;
+  el.classList.remove('on', 'out'); void el.offsetWidth; el.classList.add('on');
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => {
+    el.classList.add('out');
+    setTimeout(() => { el.classList.remove('on', 'out'); playAction(); }, ACT_OUT);
+  }, ACT_HOLD);
+  const icon = ACT_ICON[e.kind] || '•';
+  if (p) tokPop(e.pi, icon);
+  if (e.kind === 'bust' && tokEls[e.pi]) tokEls[e.pi].classList.add('dead');
+  if (e.tile != null) tileReact(e, e.tile);
+  if (e.tile2 != null) tileReact(e, e.tile2);
+  /* areas changing hands at once (bankruptcy): pulse each into its new colours */
+  if (e.tiles) e.tiles.forEach((t, k) => setTimeout(() => pulse(t, 'flash'), 250 + k * 130));
+}
+/* how the tile a thing happened on reacts (buy/rent already pulse via their own events) */
+function tileReact(e, i) {
+  if (e.kind === 'build') { pulse(i, 'buildpop'); tilePop(i, '🏠'); }
+  else if (e.kind === 'sell') { pulse(i, 'buildpop'); tilePop(i, '🏚️'); }
+  else if (e.kind === 'mortgage') { pulse(i, 'mortpop'); tilePop(i, '📉'); }
+  else if (e.kind === 'redeem') { pulse(i, 'flash'); tilePop(i, '🏦'); }
+  else if (e.kind === 'trade') { pulse(i, 'flash'); tilePop(i, '🤝'); }
+  else if (e.kind === 'bid') { pulse(i, 'hit'); tileGavel(i); }
+  else if (e.kind === 'sold') { pulse(i, 'flash'); tileGavel(i); setTimeout(() => soldStamp(i), 550); }
+  else if (e.kind === 'tax') tilePop(i, '🧾');
+  else if (e.kind === 'jail') tilePop(i, '⛓️');
+}
+/* auction theatre: every bid gets a gavel swung down onto the lot, and the
+   win gets a SOLD stamp pressed over it a beat after the gavel lands */
+function tileGavel(i) {
+  const c = tileCenter(i);
+  const g = document.createElement('span');
+  g.className = 'gavel'; g.textContent = '🔨';
+  g.style.left = c.x + '%'; g.style.top = c.y + '%';
+  $('#toklayer').appendChild(g);
+  setTimeout(() => g.remove(), 900);
+}
+function soldStamp(i) {
+  const c = tileCenter(i);
+  const s = document.createElement('span');
+  s.className = 'soldstamp'; s.textContent = 'SOLD';
+  s.style.left = c.x + '%'; s.style.top = c.y + '%';
+  $('#toklayer').appendChild(s);
+  setTimeout(() => s.remove(), 1600);
+}
+/* an emoji that floats up from a token or a tile */
+function tokPop(pi, icon) {
+  const el = tokEls[pi];
+  if (!el) return;
+  const pop = document.createElement('span');
+  pop.className = 'tokpop'; pop.textContent = icon;
+  el.appendChild(pop);
+  setTimeout(() => pop.remove(), 1200);
+}
+function tilePop(i, icon) {
+  const el = tileEls[i];
+  if (!el) return;
+  const pop = document.createElement('span');
+  pop.className = 'buypop'; pop.textContent = icon;
+  el.appendChild(pop);
+  setTimeout(() => pop.remove(), 1300);
+}
+
+/* ---------- money in motion ----------
+   A labelled coin glides between two board points — token to token for a
+   payment between drivers, tile to token (or back) for anything the bank
+   pays or collects at a place. Every amount on the board is seen to move. */
+let flyBurst = 0, flyBurstTimer = null;
+function flyCoin(s, d, amount, fromPi, toPi) {
+  const chip = document.createElement('span');
+  chip.className = 'mfly';
+  chip.innerHTML = `🪙 <b>${fmt(amount * SCALE)}</b>`;
+  chip.style.left = s.x + '%'; chip.style.top = s.y + '%';
+  $('#toklayer').appendChild(chip);
+  requestAnimationFrame(() => requestAnimationFrame(() => { // commit the start point, then glide
+    chip.style.left = d.x + '%'; chip.style.top = d.y + '%';
+  }));
+  setTimeout(() => {
+    chip.classList.add('land');
+    /* the money has arrived — now the balances move, so the flow reads
+       card/roll → coin → balance, never balance-first */
+    if (toPi != null) bumpBalance(toPi, amount);
+    if (fromPi != null) bumpBalance(fromPi, -amount);
+  }, 950);
+  setTimeout(() => chip.remove(), 1500);
+}
+
 function renderTiles() {
   game.board.forEach((b, i) => {
     const el = tileEls[i];
     const band = el.querySelector('.band');
-    band.style.background = b.g ? G[b.g] : (b.t === 'rail' || b.t === 'util') ? '#5d6b70' : 'transparent';
+    band.style.background = b.g ? BG()[b.g] : (b.t === 'rail' || b.t === 'util') ? '#5d6b70' : 'transparent';
     const flags = el.querySelector('.tflags');
     let f = '';
     if (b.o != null) f += `<span class="odot" style="background:${PC[b.o]}"></span>`;
@@ -393,9 +525,12 @@ function afterLanding() {
 
 /* the drawn card as a staying dialog — tap anywhere to accept and apply it */
 function showCardDialog(e) {
+  /* a flavor line from the card.<deck>.flavor pool, if either tier has one */
+  const flavor = drawLine(boardId, 'card.' + e.deck + '.flavor');
   $('#cardfly-box').innerHTML = `<div class="cf-card ${e.deck}">
     <div class="cf-label">${e.deck === 'chance' ? 'Chance' : 'CDA meeting'}</div>
     <div class="cf-text">${esc(e.text)}</div>
+    ${flavor ? `<div class="cf-flavor">${esc(flavor.text)}</div>` : ''}
     ${e.ref ? `<div class="cf-orig">Original: ${esc(e.ref.name)}</div>` : ''}
     <div class="cf-tap">tap to continue</div></div>`;
   openDlg('#dlg-cardfly');
@@ -525,7 +660,7 @@ function renderCentre() {
     $('#prompt').textContent = `Auction at ${game.board[a.auction.tile].n}.`;
     return;
   }
-  if (!$('#dlg-auction').hidden) closeDlg('#dlg-auction');
+  if (!$('#dlg-auction').hidden) { closeDlg('#dlg-auction'); clearBidRing(); }
   if (game.winner != null) {
     btn('Play again', 'go big', () => location.reload());
     $('#prompt').textContent = 'Game over — check the leaderboard.';
@@ -536,11 +671,22 @@ function renderCentre() {
   if (game.phase === 'roll') {
     $('#prompt').textContent = p.inJail ? 'You are in the traffic jam.' : 'Your turn — roll the dice.';
     btn('🎲 Roll', 'go big', () => game.roll());
-    if (a.payJail) btn(`Pay ${fmt(JAIL_PAY * SCALE)} & walk`, 'ghost', () => game.payJail());
+    if (p.inJail) { // the fee option is always shown — greyed with a reason when short
+      const canPay = p.money >= JAIL_PAY;
+      btn(`Pay ${fmt(JAIL_PAY * SCALE)} & walk`, 'ghost', () => game.payJail(), !canPay);
+      if (!canPay) {
+        const w = document.createElement('div');
+        w.className = 'actwhy';
+        w.textContent = `You can’t afford the fee — raise funds from Manage areas, or keep trying for doubles.`;
+        act.appendChild(w);
+      }
+    }
   } else if (a.buy) {
     /* standing on an unowned area: the transaction must be concluded first —
-       no rolling again or ending the turn until you buy it or send it to auction */
-    $('#prompt').textContent = `You landed on ${game.board[p.pos].n} — buy it or send it to auction.`;
+       no rolling again or ending the turn until you buy it or send it to auction.
+       Short of cash? The deed itself offers the raise-funds routes. */
+    const short = p.money < game.priceOf(game.board[p.pos]);
+    $('#prompt').textContent = `You landed on ${game.board[p.pos].n} — ${short ? 'raise funds to buy it, or send it to auction.' : 'buy it or send it to auction.'}`;
     btn('View the deed', 'go big', () => openCard(p.pos, true));
   } else {
     $('#prompt').textContent = 'Your business, then end the turn.';
@@ -554,36 +700,49 @@ function renderCentre() {
    the human's turn when there is something to do. */
 function renderDock(a, p) {
   const dock = $('#dock');
-  const canManage = a.build.length || a.sell.length || a.mortgage.length || a.unmortgage.length;
-  const canRaise = a.mortgage.length || a.sell.length;
+  const owns = game.board.some(b => b.o === game.cur);
   const show = game.winner == null && !p.ai && game.phase !== 'auction'
-    && game.phase !== 'card' && (canManage || a.trade);
+    && game.phase !== 'card' && owns;
   if (!show) { dock.hidden = true; dock.innerHTML = ''; return; }
   dock.hidden = false;
   dock.innerHTML = `<h3>Your move</h3>
     <p class="dockhint">Not tied to this roll — open to you any time on your turn.</p>
-    ${canManage ? '<button class="ghost" id="dock-manage">🏠 Manage areas</button>' : ''}
+    <button class="ghost" id="dock-manage">🏠 Manage areas</button>
     ${a.trade ? '<button class="ghost" id="dock-trade">🤝 Make an offer</button>' : ''}
-    ${canRaise ? '<p class="docksub">Mortgage or sell a house there to raise money.</p>' : ''}`;
-  if (canManage) $('#dock-manage').onclick = openManage;
-  if (a.trade) $('#dock-trade').onclick = openTrade;
+    <p class="docksub">Every move you own is listed there — the greyed ones say why.</p>`;
+  $('#dock-manage').onclick = () => openManage();
+  if (a.trade) $('#dock-trade').onclick = () => openTrade();
 }
 
 /* live auction panel — who leads, whose call, Bid/Pass for humans */
+let lastAucHigh = null, lastBidder = null;
+function clearBidRing() { tokEls.forEach(t => t.classList.remove('bidding')); lastBidder = null; }
 function renderAuction() {
   const a = game.legalActions();
-  if (!a.auction) return;
+  if (!a.auction) { lastAucHigh = null; clearBidRing(); return; }
   const { bidder, bid, high, highBy, tile } = a.auction;
   const b = game.board[tile], q = game.players[bidder];
   $('#auc-body').innerHTML = `
-    <div class="aucprop"><span class="hband" style="background:${b.g ? G[b.g] : '#5d6b70'}"></span>
+    <div class="aucprop"><span class="hband" style="background:${b.g ? BG()[b.g] : '#5d6b70'}"></span>
       <b>${esc(b.n)}</b><span class="fnote">worth ${fmt(game.priceOf(b) * SCALE)}</span></div>
     <div class="auchigh">${high ? `${esc(game.players[highBy].name)} leads with <b>${fmt(high * SCALE)}</b>` : 'No bids yet — open the bidding.'}</div>
     ${!q.ai && bidder === game.declinedBy ? `<div class="auchint">You passed on this — you can still win it here for less.</div>` : ''}
     <div class="aucturn">${q.ai ? `${esc(q.name)} is deciding…` : `<b>${esc(q.name)}</b>, it’s your call.`}</div>
     ${q.ai ? '' : `<div class="cardacts">
       <button class="go big" id="auc-bid" ${q.money >= bid ? '' : 'disabled'}>Bid ${fmt(bid * SCALE)}</button>
-      <button class="ghost" id="auc-pass">Pass</button></div>`}`;
+      <button class="ghost" id="auc-pass">Pass</button></div>
+      ${q.money >= bid ? '' : `<div class="aucwhy">You can’t afford this bid — pass now, or raise funds after the auction.</div>`}`}`;
+  if (high !== lastAucHigh) { // a fresh bid pops the lead line — the room sees it
+    const h = $('#auc-body').querySelector('.auchigh');
+    if (h) h.classList.add('aucpop');
+    lastAucHigh = high;
+  }
+  if (bidder !== lastBidder) { // the call moves: ring the bidder's token, slide the line in
+    tokEls.forEach((t, i) => t.classList.toggle('bidding', i === bidder));
+    const at = $('#auc-body').querySelector('.aucturn');
+    if (at) at.classList.add('aucslide');
+    lastBidder = bidder;
+  }
   if (!q.ai) {
     $('#auc-bid').onclick = () => { game.auctionBid(); pumpAI(); };
     $('#auc-pass').onclick = () => { game.auctionPass(); pumpAI(); };
@@ -603,21 +762,28 @@ function renderPlayers() {
       <span class="ppos">${q.dead ? 'out' : q.inJail ? '⛓️ ' + game.jailName : game.board[q.pos].n}</span>
     </div>`).join('');
   /* flash every balance that just moved — up gold, down red — and float the
-     amount so a charge or a payment is unmistakable */
+     amount so a charge or a payment is unmistakable. A balance with a coin
+     still in flight holds still; the bump fires when the coin lands. */
   if (prevMoney) game.players.forEach((q, i) => {
-    if (q.money === prevMoney[i]) return;
-    const amt = el.querySelectorAll('.pamt')[i];
-    if (!amt) return;
-    const delta = q.money - prevMoney[i];
-    amt.classList.remove('money-up', 'money-down'); void amt.offsetWidth;
-    amt.classList.add(delta > 0 ? 'money-up' : 'money-down');
-    const chip = document.createElement('span');
-    chip.className = 'mchg ' + (delta > 0 ? 'up' : 'down');
-    chip.textContent = (delta > 0 ? '+' : '−') + fmt(Math.abs(delta) * SCALE);
-    amt.appendChild(chip);
-    setTimeout(() => chip.remove(), 1150);
+    if (q.money === prevMoney[i] || moneyPending.has(i)) return;
+    bumpBalance(i, q.money - prevMoney[i]);
   });
   prevMoney = game.players.map(q => q.money);
+}
+/* the balance-row animation itself: colour flash + floating amount. Called
+   on the spot for changes with no coin, or by flyCoin when one lands. */
+let moneyPending = new Set();
+function bumpBalance(pi, delta) {
+  moneyPending.delete(pi);
+  const amt = $('#players').querySelectorAll('.pamt')[pi];
+  if (!amt || !delta) return;
+  amt.classList.remove('money-up', 'money-down'); void amt.offsetWidth;
+  amt.classList.add(delta > 0 ? 'money-up' : 'money-down');
+  const chip = document.createElement('span');
+  chip.className = 'mchg ' + (delta > 0 ? 'up' : 'down');
+  chip.textContent = (delta > 0 ? '+' : '−') + fmt(Math.abs(delta) * SCALE);
+  amt.appendChild(chip);
+  setTimeout(() => chip.remove(), 1150);
 }
 function renderHoldings() {
   const el = $('#holdings');
@@ -627,7 +793,7 @@ function renderHoldings() {
   if (!mine.length) h += '<p class="fnote">Nothing yet — buy what you land on.</p>';
   else h += mine.map(({ b, i }) => {
     const rent = game.rentFor(i);
-    return `<div class="hrow"><span class="hband" style="background:${b.g ? G[b.g] : '#5d6b70'}"></span>
+    return `<div class="hrow"><span class="hband" style="background:${b.g ? BG()[b.g] : '#5d6b70'}"></span>
       <span class="hname">${b.n}${b.h ? (b.h === 5 ? ' 🏨' : ' 🏠' + b.h) : ''}${b.mortgaged ? ' <span class="mort">M</span>' : ''}</span>
       <span class="hrent">${b.mortgaged ? 'mortgaged' : fmt(rent * SCALE)}</span></div>`;
   }).join('');
@@ -651,11 +817,16 @@ function renderAll() {
 /* ================= overlays (plain divs — no native <dialog>) ================= */
 const DLGS = ['#dlg-card', '#dlg-manage', '#dlg-trade', '#dlg-board', '#dlg-handoff', '#dlg-rules', '#dlg-auction'];
 let cardPending = false; // a deed open with Buy/Auction — the decision is forced
+let cardTile = null;     // the lot awaiting that decision, so raised funds can re-enable Buy
+let ownTile = null;      // an owned area's deed open with its action list
 function openDlg(sel) { $(sel).hidden = false; }
-function closeDlg(sel) { $(sel).hidden = true; if (sel === '#dlg-card') cardPending = false; }
+function closeDlg(sel) { $(sel).hidden = true; if (sel === '#dlg-card') { cardPending = false; cardTile = null; ownTile = null; } }
 function closeAnyDlg() {
-  if (cardPending && !$('#dlg-card').hidden) return false; // must buy or auction first
-  const s = DLGS.find(d => !$(d).hidden); if (s) closeDlg(s); return !!s;
+  /* close the topmost dialog; the pending deed itself only closes by deciding */
+  const s = [...DLGS].reverse().find(d => !$(d).hidden);
+  if (!s) return false;
+  if (s === '#dlg-card' && cardPending) return false; // must buy or auction first
+  closeDlg(s); return true;
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAnyDlg(); });
 DLGS.forEach(sel => {
@@ -672,13 +843,13 @@ function openCard(i, withActions) {
   const head = $('#card-head'), body = $('#card-body');
   let color = 'var(--line)', rows = '', note = '', deed = '';
   if (b.t === 'p') {
-    color = G[b.g];
-    deed = `TITLE DEED · ${GROUP_NAMES[b.g].toUpperCase()} GROUP`;
+    color = BG()[b.g];
+    deed = `TITLE DEED · ${BGN()[b.g].toUpperCase()} GROUP`;
     rows = `<div class="cr">Rent <b>${fmt(b.r[0] * SCALE)}</b></div>`;
     for (let k = 1; k <= 4; k++) rows += `<div class="cr">${k} house${k > 1 ? 's' : ''} <b>${fmt(b.r[k] * SCALE)}</b></div>`;
     rows += `<div class="cr">Hotel <b>${fmt(b.r[5] * SCALE)}</b></div><div class="cr sep">House cost <b>${fmt(game.houseCost(b) * SCALE)}</b></div>`;
     rows += `<div class="cr">Mortgage value <b>${fmt(game.mortgageValue(b) * SCALE)}</b></div>`;
-    note = `Own all ${GROUP_NAMES[b.g]} areas — base rent doubles.`;
+    note = `Own all ${BGN()[b.g]} areas — base rent doubles.`;
   } else if (b.t === 'rail') {
     color = '#5d6b70';
     deed = 'TITLE DEED · TRANSPORT HUB';
@@ -703,24 +874,90 @@ function openCard(i, withActions) {
     ? `Held by ${esc(game.players[b.o].name)}${b.h ? (b.h === 5 ? ' · hotel' : ' · ' + b.h + ' houses') : ''}${b.mortgaged ? ' · mortgaged' : ''}`
     : (b.t === 'p' || b.t === 'rail' || b.t === 'util') ? 'Unowned — you may buy it' : '';
   /* uploaded photo (greyed for the old-deed vibe) + the original Monopoly tile */
-  const img = IMAGES[b.label]
-    ? `<img class="cardimg" src="images/${encodeURIComponent(IMAGES[b.label])}" alt="" loading="lazy">` : '';
+  const dimg = imageUrl(boardId, b.label);
+  const img = dimg ? `<img class="cardimg" src="${dimg}" alt="" loading="lazy">` : '';
   const ref = b.ref
     ? `<div class="cref">Original: <b>${esc(b.ref.name)}</b> — ${esc(b.ref.text)}</div>` : '';
+  const mine = b.o === game.cur && game.winner == null;
+  const myTurn = mine && !game.P.ai && (game.phase === 'roll' || game.phase === 'act');
   const decide = withActions && game.canBuy() && !game.P.ai;
   body.innerHTML = img + rows + (note ? `<div class="cnote">${note}</div>` : '')
     + (own ? `<div class="cown">${own}</div>` : '') + ref
-    + (decide ? '<div id="card-acts"></div>' : '');
+    + (decide ? '<div id="card-acts"></div>' : '')
+    + (myTurn && !decide ? '<div id="card-own-acts"></div>' : '')
+    + (mine && !myTurn && !decide ? '<div class="coatip">Transactions on your areas open during your own turn.</div>' : '');
   cardPending = decide;
+  cardTile = decide ? i : null;
+  ownTile = myTurn && !decide ? i : null;
   openDlg('#dlg-card');
   if (decide) wireCardActs(b);
+  if (myTurn && !decide) wireOwnActs(i);
+}
+
+/* Every transaction an owned area allows — the FULL list, always. A move that
+   money or the rules don't allow stays visible, greyed, with a short reason:
+   a locked button explains itself, a missing one leaves you guessing. */
+function areaActions(i) {
+  const b = game.board[i];
+  const a = game.legalActions();
+  const acts = [];
+  if (b.t === 'p') {
+    const cost = game.houseCost(b);
+    let why = '';
+    if (!game.groupComplete(b, game.cur)) why = `Own all ${game.groupOf(b).length} areas of this colour to build.`;
+    else if (b.mortgaged) why = 'Redeem this area first.';
+    else if (!game.groupUnmortgaged(b, game.cur)) why = 'A mortgaged area in this group blocks building — redeem it first.';
+    else if ((b.h || 0) >= HOUSE_MAX) why = 'This area already has a hotel.';
+    else if ((b.h || 0) > Math.min(...game.groupOf(b).map(q => q.h || 0))) why = 'Build evenly — another area here has fewer houses.';
+    else if (game.P.money < cost) why = `Needs ${fmt(cost * SCALE)} — you have ${fmt(game.P.money * SCALE)}. Raise funds below.`;
+    const bl = (b.h || 0) >= HOUSE_MAX ? '🏨 Hotel already up' : (b.h || 0) === HOUSE_MAX - 1 ? '🏨 Build hotel' : '🏗️ Build house';
+    acts.push({ act: 'build', label: bl + ` · ${fmt(cost * SCALE)}`, ok: !why, why });
+  }
+  if (b.h > 0) {
+    const ok = game.canSellAt(i);
+    acts.push({ act: 'sell', label: `🏚️ Sell house back · +${fmt(game.houseCost(b) / 2 * SCALE)}`, ok, why: ok ? '' : 'Sell from the most built area in the group first.' });
+  }
+  if (!b.mortgaged) {
+    const ok = game.canMortgageAt(i);
+    acts.push({ act: 'mortgage', label: `📉 Mortgage · +${fmt(game.mortgageValue(b) * SCALE)}`, ok, why: ok ? '' : 'Sell the houses on this group first.' });
+  } else {
+    const c = game.mortgageValue(b) * 1.1;
+    const ok = game.canUnmortgageAt(i);
+    acts.push({ act: 'unmortgage', label: `🏦 Redeem · ${fmt(c * SCALE)}`, ok, why: ok ? '' : `Needs ${fmt(c * SCALE)} — you have ${fmt(game.P.money * SCALE)}.` });
+  }
+  acts.push({ act: 'trade', label: '🤝 Offer in a trade', ok: a.trade, why: a.trade ? '' : 'No other driver holds areas yet.' });
+  return acts;
+}
+const AREA_FN = {
+  build: i => game.build(i), sell: i => game.sellHouse(i),
+  mortgage: i => game.mortgage(i), unmortgage: i => game.unmortgage(i),
+};
+/* the action list inside the deed of an area you hold */
+function wireOwnActs(i) {
+  const box = $('#card-own-acts');
+  const acts = areaActions(i);
+  box.innerHTML = `<div class="oahead">Your area — your move</div>` + acts.map((x, k) =>
+    `<div class="oarow"><button id="oa-${k}" ${x.ok ? '' : 'disabled'}>${x.label}</button>${x.ok ? '' : `<span class="oawhy">${esc(x.why)}</span>`}</div>`).join('');
+  acts.forEach((x, k) => {
+    if (!x.ok) return;
+    box.querySelector('#oa-' + k).onclick = () => {
+      if (x.act === 'trade') { openTrade(i); return; } // the offer dialog opens on top; the deed waits
+      AREA_FN[x.act](i);
+      openCard(i, false); // the deed updates live: counts, prices, new reasons
+    };
+  });
 }
 
 /* Buy / auction choices, with a change-your-mind step before the auction
-   commits: "Send to auction" asks for confirmation and lets you go back. */
+   commits: "Send to auction" asks for confirmation and lets you go back.
+   Short of the price? The deed offers Raise funds / Make an offer — those
+   dialogs open on top, the deed waits behind them, and Buy wakes up the
+   moment the money is there. */
 function wireCardActs(b) {
   const box = $('#card-acts');
   const price = game.priceOf(b), afford = game.P.money >= price;
+  const a = game.legalActions();
+  const canRaise = a.mortgage.length || a.sell.length;
   const step = ask => {
     box.innerHTML = ask
       ? `<div class="aconfirm">Put <b>${esc(b.n)}</b> up for auction? Every driver bids for it.</div>
@@ -730,47 +967,55 @@ function wireCardActs(b) {
       : `<div class="cardacts">
            <button class="go big" id="card-buy" ${afford ? '' : 'disabled'}>Buy · ${fmt(price * SCALE)}</button>
            <button class="ghost" id="card-auction">Send to auction</button></div>
-         ${afford ? '' : `<div class="caution">You can’t afford it — it will go to auction.</div>`}`;
+         ${afford ? '' : `<div class="caution">You can’t afford it — raise funds from your areas, or it goes to auction.</div>`}
+         ${afford || !(canRaise || a.trade) ? '' : `<div class="cardacts raise">
+           ${canRaise ? '<button class="ghost" id="card-raise">🏠 Raise funds</button>' : ''}
+           ${a.trade ? '<button class="ghost" id="card-trade">🤝 Make an offer</button>' : ''}</div>`}`;
     if (ask) {
       $('#acts-back').onclick = () => step(false);
       $('#acts-yes').onclick = () => { closeDlg('#dlg-card'); game.decline(); };
     } else {
       $('#card-buy').onclick = () => { closeDlg('#dlg-card'); game.buy(); };
       $('#card-auction').onclick = () => step(true);
+      if ($('#card-raise')) $('#card-raise').onclick = () => openManage();
+      if ($('#card-trade')) $('#card-trade').onclick = () => openTrade();
     }
   };
   step(false);
 }
+/* after money moves in the background, re-check what an open deed allows —
+   a pending purchase (Buy may wake up) or an owned area (reasons may clear) */
+function refreshDeed() {
+  if ($('#dlg-card').hidden) return;
+  if (cardTile != null) wireCardActs(game.board[cardTile]);
+  else if (ownTile != null) openCard(ownTile, false);
+}
 
+/* the holdings manager: every area you own, every move it allows — locked
+   moves greyed with their reason, never hidden */
 function openManage() {
   const pi = game.cur;
-  const a = game.legalActions();
   const mine = game.board.map((b, i) => ({ b, i })).filter(x => x.b.o === pi);
-  const lists = {
-    build: new Set(a.build), sell: new Set(a.sell),
-    mortgage: new Set(a.mortgage), unmortgage: new Set(a.unmortgage),
-  };
   $('#manage-body').innerHTML = mine.map(({ b, i }) => {
-    const acts = [];
-    if (lists.build.has(i)) acts.push(`<button data-act="build" data-i="${i}">Build ${fmt(game.houseCost(b) * SCALE)}</button>`);
-    if (lists.sell.has(i)) acts.push(`<button data-act="sell" data-i="${i}">Sell house ${fmt(game.houseCost(b) / 2 * SCALE)}</button>`);
-    if (lists.mortgage.has(i)) acts.push(`<button data-act="mortgage" data-i="${i}">Mortgage ${fmt(game.mortgageValue(b) * SCALE)}</button>`);
-    if (lists.unmortgage.has(i)) acts.push(`<button data-act="unmortgage" data-i="${i}">Redeem ${fmt(game.mortgageValue(b) * 1.1 * SCALE)}</button>`);
-    return `<div class="mrow"><span class="hband" style="background:${b.g ? G[b.g] : '#5d6b70'}"></span>
+    const acts = areaActions(i).map(x =>
+      `<span class="mact"><button data-act="${x.act}" data-i="${i}" ${x.ok ? '' : 'disabled'}>${x.label}</button>${x.ok ? '' : `<span class="oawhy">${esc(x.why)}</span>`}</span>`).join('');
+    return `<div class="mrow"><span class="hband" style="background:${b.g ? BG()[b.g] : '#5d6b70'}"></span>
       <span class="hname">${b.n}${b.h ? (b.h === 5 ? ' 🏨' : ' 🏠' + b.h) : ''}${b.mortgaged ? ' <span class="mort">M</span>' : ''}</span>
-      <span class="macts">${acts.join('')}</span></div>`;
+      <span class="macts">${acts}</span></div>`;
   }).join('');
   openDlg('#dlg-manage');
   $('#dlg-manage').querySelectorAll('[data-act]').forEach(btn => btn.onclick = () => {
     const i = +btn.dataset.i;
-    ({ build: () => game.build(i), sell: () => game.sellHouse(i),
-       mortgage: () => game.mortgage(i), unmortgage: () => game.unmortgage(i) })[btn.dataset.act]();
+    if (btn.dataset.act === 'trade') { openTrade(i); return; }
+    AREA_FN[btn.dataset.act](i);
     openManage(); // refresh the dialog
+    refreshDeed(); // a deed waiting behind this one re-checks affordability
   });
 }
 
-function openTrade() {
-  tr = {};
+/* open the offer dialog; give = an area pre-selected as what you offer */
+function openTrade(give) {
+  tr = give != null ? { x: give } : {};
   renderTrade();
   openDlg('#dlg-trade');
 }
@@ -797,6 +1042,7 @@ function renderTrade() {
     const res = game.proposeTrade(game.cur, tr.t, tr.x, +b.dataset.y);
     if (!res.ok) toast(res.why);
     closeDlg('#dlg-trade');
+    refreshDeed(); // a trade can change what the pending lot is worth trying for
   });
   $('#tr-cancel').onclick = () => closeDlg('#dlg-trade');
 }
@@ -857,6 +1103,12 @@ function cardFly(text, deck, ref) {
 }
 
 /* ---------- toast ---------- */
+/* a toast whose text may come from a phrase pool (toast.<key>), falling back
+   to the built-in line when no tier carries one */
+function banterToast(key, fallback) {
+  const line = drawLine(boardId, 'toast.' + key);
+  toast(line ? line.text : fallback);
+}
 let toastTimer = null;
 function toast(msg) {
   const t = $('#toast');
@@ -875,13 +1127,16 @@ const soundBtn = $('#btn-sound');
 const paintSound = () => { soundBtn.textContent = isMuted() ? '🔇' : '🔊'; };
 soundBtn.onclick = () => { toggleMute(); paintSound(); };
 paintSound();
+loadShared(); // shared tier (pools, generic text) — state tier loads on board pick
 loadAudio();
 $('#btn-rules').onclick = () => openDlg('#dlg-rules');
 window.__blockUntil = () => Math.max(blockUntil, animHold); // test hook: when the gate lifts
 const rollIfMine = () => { if (game && !game.canBuy() && (game.phase === 'roll' || (game.phase === 'act' && game.extraRoll)) && !game.P.ai) game.roll(); };
 $('#dice').onclick = rollIfMine;
 $('#dice').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); rollIfMine(); } };
-$('#dlg-card').onclick = () => { if (!cardPending) closeDlg('#dlg-card'); }; // read-only card: click anywhere closes it
+/* read-only card: click anywhere closes it — except its own buttons, which
+   act on the area and keep the deed open to show the result */
+$('#dlg-card').onclick = e => { if (!cardPending && !e.target.closest('button')) closeDlg('#dlg-card'); };
 /* the drawn card only closes by deciding — tap applies the card's effect */
 $('#dlg-cardfly').onclick = () => { closeDlg('#dlg-cardfly'); if (game && game.phase === 'card') game.resolveCard(); };
 renderFlow();

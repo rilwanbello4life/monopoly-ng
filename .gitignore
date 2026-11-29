@@ -4,11 +4,11 @@ pool.json
 __pycache__/
 *.pyc
 
-# uploaded assets (managed via admin.html) — manifests stay in git
-audio/*.mp3
-audio/*.ogg
-audio/*.wav
-audio/*.m4a
-audio/*.aac
-images/*
-!images/.gitkeep
+# uploaded assets (managed via admin.html) — manifests and tier JSONs stay in git
+audio/**/*.mp3
+audio/**/*.ogg
+audio/**/*.wav
+audio/**/*.m4a
+audio/**/*.aac
+images/states/**/*
+!images/states/*.json

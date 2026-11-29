@@ -344,6 +344,30 @@ a build step against the "plain files" decision. What landed:
 - Test hook window.__rollTimes records each throw; a pacing test forces doubles
   and asserts consecutive rolls are spaced by at least the settle window.
 
+## The 2026-11-29 round 12 (two-tier content, object-store paths, board room drill-down)
+- Content is now tiered: `content/shared.json` (text + phrase pools for every
+  board) and `content/states/<id>.json` (one board's overrides + its own
+  lines). Resolution is state > shared > board defaults, per field, in
+  `content.js` (DOM-free, tested). Tiles key by label (unique within a board —
+  the frozen REFERENCE structure keeps them stable); cards key by `id`, which
+  is now enforced unique (the duplicate `chance-hub-double` became
+  `chance-hub-double-2`).
+- Phrase pools are live: `event.<sfx-label>` lines print in the log beside the
+  sound, `card.<deck>.flavor` under a drawn card, `toast.<name>` for toasts.
+  State pool wins, shared is the fallback, none is silence — never throws.
+- `paths.js` owns every content/asset URL; the whole content/ + audio/ +
+  images/ tree is static and can be uploaded to an object store verbatim
+  (`window.__ASSET_BASE__`). Audio and image manifests split per scope too.
+- Board room rebuilt as drill-down + popup: scope (Shared / state) → section →
+  item → modal, hash-routed (back button works), per-item saves, tier badges
+  computed with the same resolver the game uses. Registry-driven — no more
+  hardcoded Lagos (BOARD_META carries colours/group names per board).
+- save.py routes are allowlist regexes over the scope tree; delete unlinks and
+  un-references only the matching scope's manifest.
+- Verified: 360/360 sim games clean; new test/content.mjs 26/26 (precedence,
+  pools, keying, paths); server smoke: all tier GETs 200, garbage JSON 400,
+  uploads allowlisted, delete strips refs from the right manifest only.
+
 ## Needs your input (updated)
 - Pass & play replaced fake online for matched players — confirm this framing,
   or green-light a real websocket server for true multiplayer.
