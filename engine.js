@@ -201,7 +201,7 @@ export class Game {
     const c = deck.shift(); deck.push(c);
     this.pendingCard = { c, deck: deck === this.chance ? 'chance' : 'cargo' };
     this.phase = 'card';
-    this.emit('card', { text: c.t, deck: this.pendingCard.deck, ref: c.ref, id: c.id });
+    this.emit('card', { text: c.t, deck: this.pendingCard.deck, id: c.id });
     if (c.id) this.sfx(c.id);
     this.log(c.t, 'card');
     this.emit('state');

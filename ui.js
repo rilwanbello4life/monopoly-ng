@@ -141,7 +141,10 @@ async function startGame(extra, fromPool) {
   const c = applyContent(b, boardId);
   prevMoney = null;
   moneyPending.clear();
-  game = new Game({ board: c.board, chance: c.chance, chest: c.chest, players, jailName: b.jailName });
+  /* CDA edition: the 2021+ deck is the default; ?chest=classic plays the
+     2008–2021 deck (both ship in the board file, see boards/CARDS-REFERENCE.md) */
+  const chest = new URLSearchParams(location.search).get('chest') === 'classic' ? c.chestClassic : c.chest;
+  game = new Game({ board: c.board, chance: c.chance, chest, players, jailName: b.jailName });
   wireGame(game);
   showScreen('game');
   buildBoard();
@@ -515,7 +518,7 @@ function afterLanding() {
   renderCentre();
   if (pendingCard) { // the card shows AFTER the count, and stays for the decision
     const e = pendingCard; pendingCard = null;
-    if (game.P.ai) { cardFly(e.text, e.deck, e.ref); animHold = Date.now() + 1700; pumpAI(); }
+    if (game.P.ai) { cardFly(e.text, e.deck); animHold = Date.now() + 1700; pumpAI(); }
     else showCardDialog(e);
     return;
   }
@@ -531,7 +534,6 @@ function showCardDialog(e) {
     <div class="cf-label">${e.deck === 'chance' ? 'Chance' : 'CDA meeting'}</div>
     <div class="cf-text">${esc(e.text)}</div>
     ${flavor ? `<div class="cf-flavor">${esc(flavor.text)}</div>` : ''}
-    ${e.ref ? `<div class="cf-orig">Original: ${esc(e.ref.name)}</div>` : ''}
     <div class="cf-tap">tap to continue</div></div>`;
   openDlg('#dlg-cardfly');
 }
@@ -1093,10 +1095,9 @@ async function openLeaderboard() {
 
 /* chance/cargo card flips open over the board */
 let flyTimer = null;
-function cardFly(text, deck, ref) {
+function cardFly(text, deck) {
   const el = $('#cardfly');
-  el.innerHTML = `<div class="cft ${deck}">${deck === 'chance' ? 'Chance' : 'CDA'}<br>${esc(text)}
-    ${ref ? `<span class="cfref">${esc(ref.name)}</span>` : ''}</div>`;
+  el.innerHTML = `<div class="cft ${deck}">${deck === 'chance' ? 'Chance' : 'CDA'}<br>${esc(text)}</div>`;
   el.classList.remove('flip'); void el.offsetWidth; el.classList.add('flip');
   clearTimeout(flyTimer);
   flyTimer = setTimeout(() => { el.classList.remove('flip'); el.innerHTML = ''; }, 1800);

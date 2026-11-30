@@ -8,9 +8,9 @@ const GAMES = +(process.argv[2] || 120);
 const b = BOARDS.lagos;
 let failures = 0, wins = 0, sudden = 0, totalTurns = 0;
 
-function run(nPlayers) {
+function run(nPlayers, chest) {
   const players = Array.from({ length: nPlayers }, (_, i) => ({ name: 'D' + i, token: 'x', ai: true }));
-  const g = new Game({ board: b.board, chance: b.chance, chest: b.chest, players });
+  const g = new Game({ board: b.board, chance: b.chance, chest, players });
   let steps = 0;
   while (g.winner == null && steps++ < 20000) {
     if (!aiStep(g)) throw new Error('AI stalled: ' + JSON.stringify({ phase: g.phase, cur: g.cur }));
@@ -36,10 +36,11 @@ function run(nPlayers) {
   return g;
 }
 
+/* alternate the two CDA editions so both decks get simulated */
 for (const n of [2, 3, 4]) {
   for (let i = 0; i < GAMES; i++) {
     try {
-      const g = run(n);
+      const g = run(n, i % 2 ? b.chestClassic : b.chest);
       wins++;
       totalTurns += g.turns;
       if (g.turns >= g.suddenDeath) sudden++;

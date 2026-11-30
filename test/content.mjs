@@ -16,6 +16,17 @@ for (const [id, b] of Object.entries(BOARDS)) {
   check(`card ids unique in ${id}`, assertUniqueCardIds(b).length === 0);
 }
 
+/* ---------- deck shape: 16/16/16 per boards/CARDS-REFERENCE.md ---------- */
+for (const [id, b] of Object.entries(BOARDS)) {
+  check(`${id}: 16 Chance cards`, b.chance.length === 16);
+  check(`${id}: 16 CDA cards (2021+ default)`, b.chest.length === 16);
+  check(`${id}: 16 CDA classic cards (2008–2021)`, (b.chestClassic || []).length === 16);
+  check(`${id}: cards carry no original text (lives in boards/CARDS-REFERENCE.md)`,
+    [...b.chance, ...b.chest, ...(b.chestClassic || [])].every(c => !c.ref));
+  check(`${id}: every card has an id and an action`,
+    [...b.chance, ...b.chest, ...(b.chestClassic || [])].every(c => c.id && c.a && c.a.k));
+}
+
 /* ---------- paths ---------- */
 check('shared content path', contentUrl('shared') === 'content/shared.json');
 check('state content path', contentUrl('lagos') === 'content/states/lagos.json');
@@ -30,7 +41,7 @@ check('upload dir state images', uploadDir('images', 'lagos') === 'images/states
 /* ---------- tier precedence ---------- */
 setContentData('shared', {
   tiles: { 'property-pink-1': { n: 'Shared Name' } },
-  cards: { 'chance-go': { t: 'Shared card' } },
+  cards: { 'chance-go': { t: 'Shared card' }, 'chest-tax-refund': { t: 'Shared classic card' } },
   pools: { 'event.buy': ['shared line 1', 'shared line 2'], 'card.chance.flavor': ['shared flavor'] },
 });
 setContentData('lagos', {
@@ -50,6 +61,8 @@ const pink1 = merged.board.find(t => t.label === 'property-pink-1');
 check('applyContent layers merged patch', pink1.n === 'Lagos Name');
 check('applyContent keeps untouched tiles as defaults', merged.board.find(t => t.label === 'property-pink-2').n === BOARDS.lagos.board.filter(t => t.t === 'p' && t.g === 'pink')[1].n);
 check('applyContent applies shared card patch', merged.chance.find(c => c.id === 'chance-go').t === 'Shared card');
+check('applyContent returns and patches chestClassic',
+  merged.chestClassic.length === 16 && merged.chestClassic.find(c => c.id === 'chest-tax-refund').t === 'Shared classic card');
 /* the original board tiles carry no labels until assignLabels runs on them —
    find the first pink tile by board order instead */
 check('board source stays untouched', BOARDS.lagos.board.filter(t => t.t === 'p' && t.g === 'pink')[0].n === 'Isolo');

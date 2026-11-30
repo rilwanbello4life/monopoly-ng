@@ -103,13 +103,17 @@ Boardwalk). 22 properties total.
 1 unit = ₦50,000; GO salary 200 units = ₦10m. Prices/rents/house costs are
 the standard table verbatim (house cost per group `hc`: 50/50/100/100/150/150/
 200/200; rail rent 25/50/100/200; utility rent 4×/10× dice; income tax 200;
-luxury tax 100; jail 50). Cards mirror the real 16 Chance / 17 Community Chest
-decks one-for-one in effect.
+luxury tax 100; jail 50). Cards mirror the canonical decks one-for-one in
+effect and count: **16 Chance, 16 CDA (2021+ Community Chest — the default),
+16 CDA classic (2008–2021, opt-in)**. The slot-by-slot mapping and the
+original card text live in `boards/CARDS-REFERENCE.md`; board files carry
+localized cards only — no `ref`, no original wording.
 
 ## 8. Localization rules (what a city board may change)
 
 1. **Names only.** Every tile keeps its position, type, colour, price and
-   `ref` (the original name/text, stored for comparison).
+   `ref` (the original name/text, stored for comparison). Cards keep no `ref`
+   — their originals live only in `boards/CARDS-REFERENCE.md`.
 2. **One colour group = one real axis** of the city, and every area in the
    group must genuinely sit along that axis (no Gbagada under the Ikeja axis,
    no Oshodi under the Ikorodu axis).
@@ -121,11 +125,13 @@ decks one-for-one in effect.
    station (`jailName`).
 5. **`axes`** names each group's axis; the board draws one outer strip per
    group in the group's colour.
-6. **Card `id`s are unique within a deck.** They are the stable key for text
+6. **Card `id`s are unique across all three decks of a board** (ids key one
+   flat content/audio namespace per scope). They are the stable key for text
    overrides (`content/states/<id>.json` → `cards`) and for sound labels
    (`audio/states/<id>/manifest.json`). Two cards with the same effect get
    suffixed ids (`chance-hub-double`, `chance-hub-double-2`).
-   `test/content.mjs` enforces this for every registered board.
+   `test/content.mjs` enforces this and the 16/16/16 deck shape for every
+   registered board.
 7. **Register the board completely.** Add it to `BOARDS` *and* `BOARD_META`
    (its `G` colours + `GROUP_NAMES`) in `boards/index.js`, and create its
    tier files (`content/states/<id>.json`, `audio/states/<id>/manifest.json`,

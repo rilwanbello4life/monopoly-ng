@@ -55,8 +55,9 @@ both. Jail is **Kirikiri** — Lagos's real prison; the tax spaces are income
 tax and NIMASA. Outside the tiles each colour group carries its own axis
 strip, in the group's colour: Ikorodu, Mushin, Isolo, Surulere, Apapa, Ikeja,
 Lekki–Epe, Victoria Island.
-Chance and CDA cards are Lagos happenings — agbero strikes, generator fuel,
-okokari tips — carrying the same effects as the real 16/17 decks. **CDA** (the
+Chance and CDA cards are Lagos happenings — danfo detours, generator fuel,
+street parties — carrying the same effects as the real decks, one-for-one.
+**CDA** (the
 Community Development Association — the local community's meeting, where dues
 and levies move) is the localized **Community Chest**. On the board, Chance
 tiles carry a bold **question mark** and CDA tiles a **carry bag** (the
@@ -75,11 +76,16 @@ crown uses Park Place ₦17.5m (Ikoyi) and Boardwalk ₦20m (Banana Island). Amo
 
 ## Cards — real effects, Lagos words
 
-The 16 Chance and 17 CDA decks mirror the real decks **one-for-one in
-effect** — bank dividend ₦2.5m, agbero levy ₦750k (poor tax $15), generator
-fuel ₦1.25m/house (repairs $25), street repairs ₦2m/house, birthday
-collections, bank error ₦10m, and so on. Only the messaging is localized:
-"TSA seals the expressway" is Go To Jail; "Okada express" is Advance to Go.
+Three canonical decks, each exactly 16 cards: **Chance**, the **CDA deck**
+(the 2021+ Community Chest — the default played) and the **CDA classic deck**
+(the 2008–2021 edition, played with `?chest=classic`). Every deck mirrors its
+canonical counterpart **one-for-one in effect and amount** — bank dividend
+₦2.5m, speeding fine ₦750k, generator fuel ₦1.25m/house (repairs $25),
+street repairs ₦2m/house, birthday collections, bank error ₦10m, and so on.
+Only the messaging is localized: "TSA seals the expressway" is Go To Jail;
+"Okada express" is Advance to Go. The slot-by-slot mapping and the original
+card text live in `boards/CARDS-REFERENCE.md` — board files carry localized
+cards only, and `test/content.mjs` enforces the 16/16/16 shape.
 
 ## How a game starts
 
@@ -246,9 +252,11 @@ speed-up rules lean on too — in simulation only ~12% of games need the cap.
     content.js          two-tier merge (state > shared > board defaults),
                         phrase-pool resolution, image resolution — no DOM
     boards/REFERENCE.md the master 40-tile spec every city board copies
+    boards/CARDS-REFERENCE.md the canonical 16/16/16 card decks — the slot-by-slot
+                        mapping reference; original card text lives nowhere else
     boards/index.js     board registry + BOARD_META (colours, group names)
     boards/lagos.js     the Lagos board: names, prices, rents, cards — every tile
-                        and card carries `ref`, the ORIGINAL Monopoly text
+                        carries `ref`, the ORIGINAL Monopoly text (cards carry none)
     content/shared.json         shared tier: pools + text for every board
     content/states/<id>.json    state tier: tile/card overrides + state pools
     audio/shared/…              event + token sounds, manifest beside files

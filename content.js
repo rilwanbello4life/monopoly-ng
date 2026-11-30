@@ -90,11 +90,12 @@ export function applyContent(b, boardId) {
   const board = b.board.map(t => ({ ...t }));
   const chance = b.chance.map(c => ({ ...c }));
   const chest = b.chest.map(c => ({ ...c }));
+  const chestClassic = (b.chestClassic || []).map(c => ({ ...c }));
   assignLabels(board);
+  const patchDeck = deck => deck.forEach(c => { const p = patchFor(boardId, 'cards', c.id); if (p) Object.assign(c, p.value); });
+  patchDeck(chance); patchDeck(chest); patchDeck(chestClassic);
   board.forEach(t => { const p = patchFor(boardId, 'tiles', t.label); if (p) Object.assign(t, p.value); });
-  chance.forEach(c => { const p = patchFor(boardId, 'cards', c.id); if (p) Object.assign(c, p.value); });
-  chest.forEach(c => { const p = patchFor(boardId, 'cards', c.id); if (p) Object.assign(c, p.value); });
-  return { board, chance, chest };
+  return { board, chance, chest, chestClassic };
 }
 
 /* ---------- phrase pools ---------- */
@@ -128,11 +129,12 @@ export function imageUrl(boardId, label) {
 
 /* ---------- admin-side checks ---------- */
 
-/* every card id in a board must be unique — it is the content/audio key */
+/* every card id in a board must be unique across ALL its decks — ids key the
+   content and audio tiers, which are one flat namespace per scope */
 export function assertUniqueCardIds(b) {
   const bad = [];
-  for (const deck of ['chance', 'chest']) {
-    const seen = new Set();
+  const seen = new Set();
+  for (const deck of ['chance', 'chest', 'chestClassic']) {
     (b[deck] || []).forEach(c => { if (seen.has(c.id)) bad.push(c.id); seen.add(c.id); });
   }
   return bad;

@@ -1,5 +1,12 @@
 # Checklist — Nigerian Monopoly
-Updated: 2026-11-28 (overhaul). [x] done · [ ] planned · [?] needs your input
+Updated: 2026-11-30 (card decks). [x] done · [ ] planned · [?] needs your input
+
+## Done — 2026-11-30 round 13 (canonical card decks, two CDA editions)
+[x] The American card inventory (16 Chance, 16 CC 2008–2021, 16 CC 2021+) saved as boards/CARDS-REFERENCE.md — the slot-by-slot mapping reference for every city; original card text lives nowhere else
+[x] Original cards removed from the localized board: card `ref` stripped from lagos.js, the card event, the card fly/dialog and the board room (tiles keep their `ref`)
+[x] Decks rebuilt 1:1 with the canonical inventories, 16/16/16 in slot order: wrong amounts fixed (stock 50, school 50, birthday 10 each, speeding fine 15), building loan moved to Chance, historical one-offs dropped, missing slots added (hub trip, chairman, tax refund)
+[x] Two CDA editions: chest = 2021+ deck (default), chestClassic = 2008–2021 deck via ?chest=classic; content merge, board room and audio manifest cover all three decks; card ids unique across a board's decks
+[x] Verified: content.mjs green incl. new 16/16/16 + no-card-ref + cross-deck-id checks; sim alternates both editions — 120/120 games clean
 
 ## Done — 2026-11-29 round 12 (two-tier content, object-store paths, board room drill-down)
 [x] Two content tiers: shared (every board) + per-state overrides, merged state > shared > built-in per field by content.js; cards keyed by unique id (duplicate chance-hub-double split into -2)

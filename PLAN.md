@@ -71,7 +71,10 @@ lobby is a stated future step, not built.
 - (superseded 2026-11-29) The green group once carried two areas so dark blue
   could have three; the user corrected this — group sizes now match the
   original exactly (green 3, dark blue 2).
-- Card texts follow the real 16 Chance / 17 Cargo decks one-for-one in effect.
+- (superseded 2026-11-30) Card texts once followed a 16/17 deck mix that
+  included historical one-off cards; the decks now mirror the canonical
+  16/16/16 inventories exactly — see the 2026-11-30 round and
+  boards/CARDS-REFERENCE.md.
 - The first build wrongly put several states on one board; corrected to one state
   per board (see requirement 1). Colour groups are now area tiers.
 - The first Lagos board used ward names from the 2006 Ibadan LGA list (Ebola,
@@ -367,6 +370,30 @@ a build step against the "plain files" decision. What landed:
 - Verified: 360/360 sim games clean; new test/content.mjs 26/26 (precedence,
   pools, keying, paths); server smoke: all tier GETs 200, garbage JSON 400,
   uploads allowlisted, delete strips refs from the right manifest only.
+
+## The 2026-11-30 round (canonical card decks, two CDA editions)
+- The user supplied the complete American card inventory (16 Chance, 16
+  Community Chest 2008–2021, 16 Community Chest 2021+) and asked for it to be
+  saved as the mapping reference — and for the original cards NOT to live in
+  the localized boards. Saved to `boards/CARDS-REFERENCE.md`: every slot, its
+  original text, its engine effect, and the Lagos card id that maps to it.
+  Board files now carry localized cards only — card `ref` removed from
+  lagos.js, the card event, the card fly/dialog and the board room (tiles
+  keep their `ref`; that mapping feature was not part of the request).
+- Decks rebuilt to the canonical inventories exactly, 16/16/16, in slot
+  order. Fixed wrong amounts (sale of stock 150→50, school fees 150→50,
+  birthday 50→10 each, speeding fine 50→15); moved building loan to Chance
+  (it is a Chance card); dropped the historical one-offs the standard decks
+  never had (poor tax, boardwalk maintenance, inflation compensation, grand
+  opera); added the missing slots (take a trip to the hub, chairman of the
+  board, income tax refund).
+- Two CDA editions ship, per the user's "have both, newer default": `chest`
+  is the 2021+ deck (default), `chestClassic` the 2008–2021 deck, selectable
+  with `?chest=classic`. content.js merges and admin.js edits all three
+  decks; card ids are now unique across a board's decks (one flat
+  content/audio namespace); the lagos audio manifest was regenerated.
+- Verified: content.mjs passes with new 16/16/16 + no-card-ref + cross-deck
+  id checks; sim alternates both CDA editions — 120/120 games clean.
 
 ## Needs your input (updated)
 - Pass & play replaced fake online for matched players — confirm this framing,

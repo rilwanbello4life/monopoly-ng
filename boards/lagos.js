@@ -16,11 +16,13 @@
 
    Amounts follow the STANDARD Monopoly table exactly (1 unit = ₦50,000, GO
    salary = 200 units = ₦10m). hc = house cost per group (50/50/100/100/150/
-   150/200/200). Cards mirror the real 16 Chance / 17 Community Chest decks
-   one-for-one in EFFECT; the text is Lagos-localized. `ref` on every tile and
-   card is the ORIGINAL Monopoly name and text — shown dimmed on the property
-   card and side by side in the admin backend. `id`/label are the stable keys
-   for audio and images. */
+   150/200/200). Cards mirror the canonical decks one-for-one in EFFECT and
+   count: 16 Chance, 16 CDA (the 2021+ Community Chest — the default deck)
+   and 16 CDA classic (2008–2021, opt-in). The original card text lives ONLY
+   in boards/CARDS-REFERENCE.md, the mapping reference; this file carries the
+   localized cards alone. `ref` on every tile is the ORIGINAL Monopoly name
+   and text — shown dimmed on the property card and side by side in the admin
+   backend. `id`/label are the stable keys for audio and images. */
 
 export const G = {
   brown:  '#8b5a3b',
@@ -99,46 +101,68 @@ export const LAGOS = {
     { n: 'Luxury tax (NIMASA)', t: 'tax', p: 100, ref: { name: 'Luxury Tax', text: 'Pay $100.' } },
     { n: 'Banana Island', t: 'p', g: 'blue', p: 400, hc: 200, r: [50, 200, 600, 1400, 1700, 2000], ref: { name: 'Boardwalk', text: 'Dark Blue · $400 · rents 50–2000.' } },
   ],
-  /* 16 Chance — effects match the real deck one-for-one.
-     `id` is the standardized key for audio banter and per-card content;
-     `ref` is the original card for comparison. Cards that advance to a named
-     area point at that area's tile (kept in sync with the board above). */
+  /* 16 Chance — one card per slot of boards/CARDS-REFERENCE.md §1, in slot
+     order. Effects and amounts match the canonical deck exactly; only the
+     wording is Lagos. `id` is the stable key for audio and content overrides;
+     ids are unique across all three decks. Named-advance cards point at the
+     Lagos counterpart tiles (kept in sync with the board above). */
   chance: [
-    { id: 'chance-go', t: 'Okada express — straight to Start.', a: { k: 'advanceTo', tile: 0 }, ref: { name: 'Advance to Go', text: 'Advance to Go. Collect $200.' } },
-    { id: 'chance-hub-double', t: 'The danfo conductor dumps you at the nearest hub; double fare if it is owned.', a: { k: 'nearest', type: 'rail', dbl: true }, ref: { name: 'Advance to Reading Railroad', text: 'Advance to Reading Railroad. If owned, pay double rent.' } },
-    { id: 'chance-hub-double-2', t: 'Go to the nearest hub; double fare if it is owned.', a: { k: 'nearest', type: 'rail', dbl: true }, ref: { name: 'Advance to nearest Railroad', text: 'Advance to the nearest Railroad. If unowned you may buy it; if owned, pay double rent.' } },
-    { id: 'chance-amuwo', t: 'Business call at Amuwo-Odofin: advance there.', a: { k: 'advanceTo', tile: 24 }, ref: { name: 'Advance to Illinois Avenue', text: 'Advance to Illinois Avenue. If you pass Go, collect $200.' } },
-    { id: 'chance-isolo', t: 'Market run: advance to Isolo.', a: { k: 'advanceTo', tile: 11 }, ref: { name: 'Advance to St. Charles Place', text: 'Advance to St. Charles Place. If you pass Go, collect $200.' } },
-    { id: 'chance-banana', t: 'A big man’s party on Banana Island: go there.', a: { k: 'advanceTo', tile: 39 }, ref: { name: 'Advance to Boardwalk', text: 'Advance to Boardwalk.' } },
-    { id: 'chance-utility-tenx', t: 'Go to the nearest bill post; if it is owned, pay 10× the dice.', a: { k: 'nearest', type: 'util', tenX: true }, ref: { name: 'Advance to nearest Utility', text: 'Advance to the nearest Utility. If unowned you may buy it; if owned, throw dice and pay 10 times the amount thrown.' } },
-    { id: 'chance-back-3', t: 'Fuel gauge: go back 3.', a: { k: 'advance', n: -3 }, ref: { name: 'Go Back 3 Spaces', text: 'Go back 3 spaces.' } },
-    { id: 'chance-go-jail', t: 'TSA seals the expressway: straight to Kirikiri.', a: { k: 'jail' }, ref: { name: 'Go To Jail', text: 'Go to Jail. Go directly to Jail. Do not pass Go, do not collect $200.' } },
-    { id: 'chance-leave-jail', t: 'A senator makes a call — out of Kirikiri, free.', a: { k: 'freeJail' }, ref: { name: 'Get Out of Jail Free', text: 'Get Out of Jail Free. This card may be kept until needed.' } },
-    { id: 'chance-repairs', t: 'Generator fuel: pay ₦1.25m per house, ₦5m per hotel.', a: { k: 'payHouses', house: 25, hotel: 100 }, ref: { name: 'General Repairs', text: 'Make general repairs on all your property: pay $25 per house, $100 per hotel.' } },
-    { id: 'chance-poor-tax', t: 'Agbero levy: pay ₦750k.', a: { k: 'pay', n: 15 }, ref: { name: 'Poor Tax', text: 'Pay poor tax of $15.' } },
-    { id: 'chance-maintenance', t: 'Keep the Island tidy: pay ₦2.5m road maintenance.', a: { k: 'pay', n: 50 }, ref: { name: 'Boardwalk Maintenance', text: 'Pay $50 boardwalk maintenance.' } },
-    { id: 'chance-dividend', t: 'The bank pays you a dividend: collect ₦2.5m.', a: { k: 'gain', n: 50 }, ref: { name: 'Bank Dividend', text: 'Bank pays you dividend of $50.' } },
-    { id: 'chance-okada-fine', t: 'Okada fine at the junction: pay ₦2.5m.', a: { k: 'pay', n: 50 }, ref: { name: 'Speeding Fine', text: 'Speeding fine — pay $50.' } },
-    { id: 'chance-subsidy', t: 'Fuel subsidy drops: collect ₦5m.', a: { k: 'gain', n: 100 }, ref: { name: 'Inflation Compensation', text: 'Collect $100.' } },
+    { id: 'chance-banana', t: 'A big man’s party on Banana Island: go there.', a: { k: 'advanceTo', tile: 39 } },
+    { id: 'chance-go', t: 'Okada express — straight to Start.', a: { k: 'advanceTo', tile: 0 } },
+    { id: 'chance-amuwo', t: 'Business call at Amuwo-Odofin: advance there.', a: { k: 'advanceTo', tile: 24 } },
+    { id: 'chance-isolo', t: 'Market run: advance to Isolo.', a: { k: 'advanceTo', tile: 11 } },
+    { id: 'chance-hub-double', t: 'The danfo conductor dumps you at the nearest hub; double fare if it is owned.', a: { k: 'nearest', type: 'rail', dbl: true } },
+    { id: 'chance-hub-double-2', t: 'Go to the nearest hub; double fare if it is owned.', a: { k: 'nearest', type: 'rail', dbl: true } },
+    { id: 'chance-utility-tenx', t: 'Go to the nearest bill post; if it is owned, pay 10× the dice.', a: { k: 'nearest', type: 'util', tenX: true } },
+    { id: 'chance-dividend', t: 'The bank pays you a dividend: collect ₦2.5m.', a: { k: 'gain', n: 50 } },
+    { id: 'chance-leave-jail', t: 'A senator makes a call — out of Kirikiri, free.', a: { k: 'freeJail' } },
+    { id: 'chance-back-3', t: 'Fuel gauge: go back 3.', a: { k: 'advance', n: -3 } },
+    { id: 'chance-go-jail', t: 'TSA seals the expressway: straight to Kirikiri.', a: { k: 'jail' } },
+    { id: 'chance-repairs', t: 'Generator fuel: pay ₦1.25m per house, ₦5m per hotel.', a: { k: 'payHouses', house: 25, hotel: 100 } },
+    { id: 'chance-okada-fine', t: 'Okada fine at the junction: pay ₦750k.', a: { k: 'pay', n: 15 } },
+    { id: 'chance-reading', t: 'Take a trip to Murtala Muhammed Airport.', a: { k: 'advanceTo', tile: 5 } },
+    { id: 'chance-chairman', t: 'They make you chairman of the board: pay every other driver ₦2.5m.', a: { k: 'payEach', n: 50 } },
+    { id: 'chance-loan', t: 'Your building loan matures: collect ₦7.5m.', a: { k: 'gain', n: 150 } },
   ],
-  /* 17 CDA (Community Chest / CDA meeting) — effects match the real deck one-for-one. */
+  /* 16 CDA — the 2021+ Community Chest deck (CARDS-REFERENCE.md §3), the
+     default played. Slot order, effects and amounts match the canonical deck;
+     only the wording is Lagos. */
   chest: [
-    { id: 'chest-go', t: 'Holiday in the park: advance to Start.', a: { k: 'advanceTo', tile: 0 }, ref: { name: 'Advance to Go', text: 'Advance to Go. Collect $200.' } },
-    { id: 'chest-bank-error', t: 'Bank error in your favour: collect ₦10m.', a: { k: 'gain', n: 200 }, ref: { name: 'Bank Error', text: 'Bank error in your favor. Collect $200.' } },
-    { id: 'chest-clinic', t: 'Clinic bill: pay ₦2.5m.', a: { k: 'pay', n: 50 }, ref: { name: "Doctor's Fee", text: "Doctor's fee. Pay $50." } },
-    { id: 'chest-stock', t: 'From the sale of stock: collect ₦7.5m.', a: { k: 'gain', n: 150 }, ref: { name: 'Sale of Stock', text: 'From sale of stock you get $150.' } },
-    { id: 'chest-leave-jail', t: 'The community leader bails you out — out of Kirikiri free.', a: { k: 'freeJail' }, ref: { name: 'Get Out of Jail Free', text: 'Get Out of Jail Free. This card may be kept until needed.' } },
-    { id: 'chest-go-jail', t: 'Go to Kirikiri.', a: { k: 'jail' }, ref: { name: 'Go To Jail', text: 'Go to Jail. Go directly to Jail. Do not pass Go, do not collect $200.' } },
-    { id: 'chest-xmas', t: 'Christmas fund matures: collect ₦5m.', a: { k: 'gain', n: 100 }, ref: { name: 'Xmas Fund', text: 'Xmas fund matures. Collect $100.' } },
-    { id: 'chest-hospital', t: 'Hospital bill: pay ₦5m.', a: { k: 'pay', n: 100 }, ref: { name: 'Hospital Fees', text: 'Pay hospital $100.' } },
-    { id: 'chest-school', t: 'School fees: pay ₦7.5m.', a: { k: 'pay', n: 150 }, ref: { name: 'School Tax', text: 'Pay school tax of $150.' } },
-    { id: 'chest-loan', t: 'Your building loan matures: collect ₦7.5m.', a: { k: 'gain', n: 150 }, ref: { name: 'Building Loan', text: 'Your building loan matures. Collect $150.' } },
-    { id: 'chest-insurance', t: 'Life insurance pays out: collect ₦5m.', a: { k: 'gain', n: 100 }, ref: { name: 'Life Insurance', text: 'Life insurance matures. Collect $100.' } },
-    { id: 'chest-birthday', t: 'It is your birthday: collect ₦2.5m from every driver.', a: { k: 'receiveEach', n: 50 }, ref: { name: 'Birthday', text: 'It is your birthday. Collect $50 from every player.' } },
-    { id: 'chest-street-repairs', t: 'Street repairs: pay ₦2m per house, ₦5.75m per hotel.', a: { k: 'payHouses', house: 40, hotel: 115 }, ref: { name: 'Street Repairs', text: 'You are assessed for street repairs: $40 per house, $115 per hotel.' } },
-    { id: 'chest-pageant', t: 'Second prize at the beauty pageant: collect ₦500k.', a: { k: 'gain', n: 10 }, ref: { name: 'Beauty Contest', text: 'You have won second prize in a beauty contest. Collect $10.' } },
-    { id: 'chest-consultancy', t: 'Consultancy fee: collect ₦1.25m.', a: { k: 'gain', n: 25 }, ref: { name: 'Consultancy Fee', text: 'Receive $25 consultancy fee.' } },
-    { id: 'chest-uncle', t: 'Uncle leaves you money: collect ₦5m.', a: { k: 'gain', n: 100 }, ref: { name: 'Inheritance', text: 'You inherit $100.' } },
-    { id: 'chest-festival', t: 'Grand Calabash Festival: collect ₦2.5m from every driver.', a: { k: 'receiveEach', n: 50 }, ref: { name: 'Grand Opera Opening', text: 'Grand Opera Opening. Collect $50 from every player.' } },
+    { id: 'chest-neighbour', t: 'You sit with your aged neighbour for a while; they press ₦5m into your hand.', a: { k: 'gain', n: 100 } },
+    { id: 'chest-cleanup', t: 'You organise the street cleanup; the association appreciates it: collect ₦2.5m.', a: { k: 'gain', n: 50 } },
+    { id: 'chest-blood', t: 'You volunteer at the blood donation drive: collect ₦500k.', a: { k: 'gain', n: 10 } },
+    { id: 'chest-bakesale', t: 'You buy cookies at the school fete: pay ₦2.5m.', a: { k: 'pay', n: 50 } },
+    { id: 'chest-puppy', t: 'You rescue a puppy from the expressway — the officer waves you through: out of Kirikiri free.', a: { k: 'freeJail' } },
+    { id: 'chest-party', t: 'You throw a neighbourhood party: collect ₦500k from every driver.', a: { k: 'receiveEach', n: 10 } },
+    { id: 'chest-noise', t: 'Your music disturbed the whole street — to Kirikiri.', a: { k: 'jail' } },
+    { id: 'chest-groceries', t: 'You carry a neighbour’s groceries upstairs: collect ₦1m.', a: { k: 'gain', n: 20 } },
+    { id: 'chest-playground', t: 'You help build the school playground: collect ₦5m.', a: { k: 'gain', n: 100 } },
+    { id: 'chest-hospital-visit', t: 'You play games with the children at the hospital: collect ₦5m.', a: { k: 'gain', n: 100 } },
+    { id: 'chest-carwash', t: 'You attend the school car-wash fundraiser: pay ₦5m.', a: { k: 'pay', n: 100 } },
+    { id: 'chest-race', t: 'You finish the charity fun-run: advance to Start and collect your salary.', a: { k: 'advanceTo', tile: 0 } },
+    { id: 'chest-storm', t: 'You help the street recover after the storm: collect ₦10m.', a: { k: 'gain', n: 200 } },
+    { id: 'chest-shelter', t: 'You donate to the animal shelter: pay ₦2.5m.', a: { k: 'pay', n: 50 } },
+    { id: 'chest-home-lesson', t: 'Home-improvement class for your properties: pay ₦2m per house, ₦5.75m per hotel.', a: { k: 'payHouses', house: 40, hotel: 115 } },
+    { id: 'chest-fete', t: 'You organise the school fete: collect ₦1.25m.', a: { k: 'gain', n: 25 } },
+  ],
+  /* 16 CDA classic — the 2008–2021 Community Chest deck
+     (CARDS-REFERENCE.md §2). Opt-in with ?chest=classic; same rules as above. */
+  chestClassic: [
+    { id: 'chest-go', t: 'Holiday in the park: advance to Start.', a: { k: 'advanceTo', tile: 0 } },
+    { id: 'chest-bank-error', t: 'Bank error in your favour: collect ₦10m.', a: { k: 'gain', n: 200 } },
+    { id: 'chest-clinic', t: 'Clinic bill: pay ₦2.5m.', a: { k: 'pay', n: 50 } },
+    { id: 'chest-stock', t: 'From the sale of stock: collect ₦2.5m.', a: { k: 'gain', n: 50 } },
+    { id: 'chest-leave-jail', t: 'The community leader bails you out — out of Kirikiri free.', a: { k: 'freeJail' } },
+    { id: 'chest-go-jail', t: 'Go to Kirikiri.', a: { k: 'jail' } },
+    { id: 'chest-xmas', t: 'Christmas fund matures: collect ₦5m.', a: { k: 'gain', n: 100 } },
+    { id: 'chest-tax-refund', t: 'Income tax refund: collect ₦1m.', a: { k: 'gain', n: 20 } },
+    { id: 'chest-birthday', t: 'It is your birthday: collect ₦500k from every driver.', a: { k: 'receiveEach', n: 10 } },
+    { id: 'chest-insurance', t: 'Life insurance pays out: collect ₦5m.', a: { k: 'gain', n: 100 } },
+    { id: 'chest-hospital', t: 'Hospital bill: pay ₦5m.', a: { k: 'pay', n: 100 } },
+    { id: 'chest-school', t: 'School fees: pay ₦2.5m.', a: { k: 'pay', n: 50 } },
+    { id: 'chest-consultancy', t: 'Consultancy fee: collect ₦1.25m.', a: { k: 'gain', n: 25 } },
+    { id: 'chest-street-repairs', t: 'Street repairs: pay ₦2m per house, ₦5.75m per hotel.', a: { k: 'payHouses', house: 40, hotel: 115 } },
+    { id: 'chest-pageant', t: 'Second prize at the beauty pageant: collect ₦500k.', a: { k: 'gain', n: 10 } },
+    { id: 'chest-uncle', t: 'Uncle leaves you money: collect ₦5m.', a: { k: 'gain', n: 100 } },
   ],
 };

@@ -90,7 +90,19 @@ function tileItems(scope, cat) {
   if (cat === 'special') return b.board.filter(t => !['p', 'rail', 'util'].includes(t.t));
   return [];
 }
-function cardItems(scope, cat) { return cat === 'chance' ? BOARD[scope].chance : BOARD[scope].chest; }
+/* the three card decks a board ships (ids are unique across them — see
+   boards/CARDS-REFERENCE.md); each is editable as its own category */
+const CARD_CATS = {
+  chance: { name: 'Chance deck', desc: 'Card text, sounds, flavor pool' },
+  chest: { name: 'CDA deck (2021+)', desc: 'Community Development Association cards — the default deck' },
+  'chest-classic': { name: 'CDA deck (classic)', desc: 'The 2008–2021 edition, played with ?chest=classic' },
+};
+const isCardCat = cat => cat in CARD_CATS;
+function cardItems(scope, cat) {
+  return cat === 'chance' ? BOARD[scope].chance
+    : cat === 'chest-classic' ? (BOARD[scope].chestClassic || [])
+    : BOARD[scope].chest;
+}
 
 function categories(scope) {
   if (scope === 'shared') return [
@@ -107,8 +119,9 @@ function categories(scope) {
       desc: groups[g].map(t => t.n).join(' · '), count: groups[g].length })),
     { id: 'hubs', icon: '🚌', name: 'Hubs & bills', desc: 'Stations and utilities', count: cnt(t => t.t === 'rail' || t.t === 'util') },
     { id: 'special', icon: '⭐', name: 'Special tiles', desc: 'Go, jail, taxes, card spaces', count: cnt(t => !['p', 'rail', 'util'].includes(t.t)) },
-    { id: 'chance', icon: '❓', name: 'Chance deck', desc: 'Card text, sounds, flavor pool', count: BOARD[scope].chance.length },
-    { id: 'chest', icon: '👜', name: 'CDA deck', desc: 'Community Development Association cards', count: BOARD[scope].chest.length },
+    { id: 'chance', icon: '❓', ...CARD_CATS.chance, count: BOARD[scope].chance.length },
+    { id: 'chest', icon: '👜', ...CARD_CATS.chest, count: BOARD[scope].chest.length },
+    { id: 'chest-classic', icon: '🧺', ...CARD_CATS['chest-classic'], count: (BOARD[scope].chestClassic || []).length },
     { id: 'pools', icon: '💬', name: 'State phrase pools', desc: scopeName(scope) + '-only lines — override shared', count: poolKeys(scope).length },
   ];
 }
@@ -130,8 +143,7 @@ function cardRow(scope, c, deck) {
   const cur = (p && p.value.t) || c.t;
   const from = p && p.from.t ? badge(p.from.t) : '';
   return `<div class="arow click" data-open="${esc(c.id)}">
-    <div class="aleft"><b class="cardtext">${esc(cur)}</b>${from}<code class="alabel">${esc(c.id)}</code></div>
-    ${refLine(c.ref)}</div>`;
+    <div class="aleft"><b class="cardtext">${esc(cur)}</b>${from}<code class="alabel">${esc(c.id)}</code></div></div>`;
 }
 function poolRow(scope, key) {
   const r = resolvePool(scope, key);
@@ -155,7 +167,7 @@ function renderList(scope, cat) {
   } else if (cat === 'tokens') {
     h = TOKENS.map(([, name, slug]) => `<div class="arow click" data-open="${esc(slug)}">
       <div class="aleft"><span class="atok">${esc(name)}</span><code class="alabel">token-${esc(slug)}-move / -stop</code></div></div>`).join('');
-  } else if (cat === 'chance' || cat === 'chest') {
+  } else if (isCardCat(cat)) {
     h = cardItems(scope, cat).map(c => cardRow(scope, c, cat)).join('');
   } else {
     h = tileItems(scope, cat).map(t => tileRow(scope, t)).join('');
@@ -187,7 +199,7 @@ let editing = null; // {scope, cat, key, type}
 
 function openEditor(scope, cat, key) {
   const type = cat === 'pools' ? 'pool' : cat === 'events' ? 'sounds' : cat === 'tokens' ? 'token'
-    : (cat === 'chance' || cat === 'chest') ? 'card' : 'tile';
+    : isCardCat(cat) ? 'card' : 'tile';
   editing = { scope, cat, key, type };
   let body = '';
   if (type === 'tile') {
@@ -208,10 +220,9 @@ function openEditor(scope, cat, key) {
     if (!c) return;
     const p = patchFor(scope, 'cards', key);
     const cur = (p && p.value.t) || c.t;
-    body = `<h2>${esc(cat === 'chance' ? 'Chance' : 'CDA')} card</h2>
+    body = `<h2>${esc(CARD_CATS[cat].name)}</h2>
       <p class="fnote">Id <code>${esc(key)}</code> ${p && p.from.t ? badge(p.from.t) : '<span class="badge b-none">built-in</span>'}</p>
       <label class="fld">Card text<textarea id="ed-text" class="aint" rows="3">${esc(cur)}</textarea></label>
-      ${refLine(c.ref)}
       ${soundWidget(scope, key)}`;
   } else if (type === 'pool') {
     const own = CONTENT[scope].pools[key] || [];
@@ -372,7 +383,7 @@ window.addEventListener('hashchange', () => { if (!$('#dlg-edit').hidden) closeE
 /* ---------- boot ---------- */
 (async () => {
   for (const id of Object.keys(BOARDS)) {
-    BOARD[id] = { board: BOARDS[id].board.map(t => ({ ...t })), chance: BOARDS[id].chance, chest: BOARDS[id].chest };
+    BOARD[id] = { board: BOARDS[id].board.map(t => ({ ...t })), chance: BOARDS[id].chance, chest: BOARDS[id].chest, chestClassic: BOARDS[id].chestClassic };
     assignLabels(BOARD[id].board);
   }
   await Promise.all(SCOPES.map(async scope => {
