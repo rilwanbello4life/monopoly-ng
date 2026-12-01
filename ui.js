@@ -383,7 +383,8 @@ function celebrateBuy(i) {
    one at a time; pumpAI waits on feedEnd() so nothing happens silently. */
 const ACT_ICON = {
   buy: '💰', bid: '🔨', auction: '🔨', sold: '🔨', pass: '✖️', nobid: '🚫', build: '🏗️', sell: '🏚️',
-  mortgage: '📉', redeem: '🏦', trade: '🤝', rent: '💸', tax: '🧾', jail: '⛓️', free: '🕊️', bust: '💥', gain: '💵',
+  mortgage: '📉', redeem: '🏦', trade: '🤝', offer: '🤝', rent: '💸', tax: '🧾', jail: '⛓️', free: '🕊️',
+  jailcard: '🃏', bust: '💥', gain: '💵',
 };
 const ACT_HOLD = 1200, ACT_OUT = 300; // banner stays, then fades; the feed drains at this pace
 let actQ = [], actPlaying = false, bannerTimer = null;
@@ -488,6 +489,8 @@ function flyCoin(s, d, amount, fromPi, toPi) {
 }
 
 function renderTiles() {
+  const sup = $('#supply'); // the bank's building supply is public — shortages are part of the game
+  if (sup) sup.textContent = `🏠 ${game.houses} · 🏨 ${game.hotels}`;
   game.board.forEach((b, i) => {
     const el = tileEls[i];
     const band = el.querySelector('.band');
@@ -673,7 +676,8 @@ function renderCentre() {
   if (game.phase === 'roll') {
     $('#prompt').textContent = p.inJail ? 'You are in the traffic jam.' : 'Your turn — roll the dice.';
     btn('🎲 Roll', 'go big', () => game.roll());
-    if (p.inJail) { // the fee option is always shown — greyed with a reason when short
+    if (p.inJail) { // a kept Get Out Free card first, then the fee — always shown, greyed with a reason when short
+      if (a.useJailCard) btn('🃏 Play Get Out Free card', 'go big', () => game.useJailCard());
       const canPay = p.money >= JAIL_PAY;
       btn(`Pay ${fmt(JAIL_PAY * SCALE)} & walk`, 'ghost', () => game.payJail(), !canPay);
       if (!canPay) {
@@ -759,7 +763,7 @@ function renderPlayers() {
     <div class="prow${i === game.cur ? ' cur' : ''}${q.dead ? ' dead' : ''}">
       <span class="odot" style="background:${PC[i]}"></span>
       <span class="ptok">${q.token}</span>
-      <span class="pname">${esc(q.name)}${q.ai ? ' <span class="ai-tag">driver</span>' : ''}</span>
+      <span class="pname">${esc(q.name)}${q.ai ? ' <span class="ai-tag">driver</span>' : ''}${q.jailCards ? ` <span class="jcard" title="Get Out of Jail Free cards held">🃏${q.jailCards}</span>` : ''}</span>
       <span class="pamt ${q.money < 100 ? 'low' : ''}">${fmt(q.money * SCALE)}</span>
       <span class="ppos">${q.dead ? 'out' : q.inJail ? '⛓️ ' + game.jailName : game.board[q.pos].n}</span>
     </div>`).join('');
@@ -911,13 +915,15 @@ function areaActions(i) {
     else if (!game.groupUnmortgaged(b, game.cur)) why = 'A mortgaged area in this group blocks building — redeem it first.';
     else if ((b.h || 0) >= HOUSE_MAX) why = 'This area already has a hotel.';
     else if ((b.h || 0) > Math.min(...game.groupOf(b).map(q => q.h || 0))) why = 'Build evenly — another area here has fewer houses.';
+    else if ((b.h || 0) === 4 ? game.hotels === 0 : game.houses === 0) why = `The bank has no ${b.h === 4 ? 'hotels' : 'houses'} left — wait for one to come back.`;
     else if (game.P.money < cost) why = `Needs ${fmt(cost * SCALE)} — you have ${fmt(game.P.money * SCALE)}. Raise funds below.`;
     const bl = (b.h || 0) >= HOUSE_MAX ? '🏨 Hotel already up' : (b.h || 0) === HOUSE_MAX - 1 ? '🏨 Build hotel' : '🏗️ Build house';
     acts.push({ act: 'build', label: bl + ` · ${fmt(cost * SCALE)}`, ok: !why, why });
   }
   if (b.h > 0) {
     const ok = game.canSellAt(i);
-    acts.push({ act: 'sell', label: `🏚️ Sell house back · +${fmt(game.houseCost(b) / 2 * SCALE)}`, ok, why: ok ? '' : 'Sell from the most built area in the group first.' });
+    acts.push({ act: 'sell', label: `🏚️ Sell house back · +${fmt(game.houseCost(b) / 2 * SCALE)}`, ok,
+      why: ok ? '' : b.h === 5 && game.houses < 4 ? 'The bank has no houses to break the hotel into.' : 'Sell from the most built area in the group first.' });
   }
   if (!b.mortgaged) {
     const ok = game.canMortgageAt(i);
@@ -1132,7 +1138,12 @@ loadShared(); // shared tier (pools, generic text) — state tier loads on board
 loadAudio();
 $('#btn-rules').onclick = () => openDlg('#dlg-rules');
 window.__blockUntil = () => Math.max(blockUntil, animHold); // test hook: when the gate lifts
-const rollIfMine = () => { if (game && !game.canBuy() && (game.phase === 'roll' || (game.phase === 'act' && game.extraRoll)) && !game.P.ai) game.roll(); };
+/* the dice only answer once every animation has played — no re-rolling while
+   the piece is still walking or a coin is still in flight */
+const rollIfMine = () => {
+  if (!game || Date.now() < Math.max(blockUntil, animHold)) return;
+  if (!game.canBuy() && (game.phase === 'roll' || (game.phase === 'act' && game.extraRoll)) && !game.P.ai) game.roll();
+};
 $('#dice').onclick = rollIfMine;
 $('#dice').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); rollIfMine(); } };
 /* read-only card: click anywhere closes it — except its own buttons, which

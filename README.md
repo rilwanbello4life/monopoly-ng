@@ -85,7 +85,9 @@ street repairs ₦2m/house, birthday collections, bank error ₦10m, and so on.
 Only the messaging is localized: "TSA seals the expressway" is Go To Jail;
 "Okada express" is Advance to Go. The slot-by-slot mapping and the original
 card text live in `boards/CARDS-REFERENCE.md` — board files carry localized
-cards only, and `test/content.mjs` enforces the 16/16/16 shape.
+cards only, and `test/content.mjs` enforces the 16/16/16 shape. A **Get Out
+of Jail Free** card drawn outside the jam is kept — a 🃏 badge rides beside
+its holder's name until they play it instead of paying the fee.
 
 ## How a game starts
 
@@ -172,13 +174,17 @@ auction** — which asks first ("Put X up for auction?") so you can change your
 mind and go back to buying. **The turn won't move on until you decide** — no
 rolling again or ending the turn while the deed is open; click the area (or
 **View the deed**) to bring the Buy/Auction card back if you stepped away.
-Decline and the whole block bids: open at half the price, up in
+Decline and the whole block bids — opening at the player **next to the one who
+passed**, per the real rules — at half the price, up in
 10% steps, highest bidder wins and pays (drivers bid up to ~60% of a fair
 price, 85% when it completes a group). **You bid in your own auction too** —
 pass on a dear area, then win it back cheap if the others are short of cash
 (the panel nudges you when it's your call). No bids and the bank keeps it.
 Nothing asks you before the piece has actually landed — prompts and cards wait
-for the glide to finish.
+for the glide to finish, and clicking the dice mid-walk does nothing. Against
+the computer the same gate holds: **a driver takes exactly one action per
+animation** — dice settle, piece walks, banner plays, coin lands — only then
+the next buy, build or bid. You can follow every step as it happens.
 
 ## Board life
 
@@ -214,14 +220,19 @@ across the group), sell a house (even back), mortgage, redeem — anywhere on th
 board, not just where you stand, and **any time on your turn, even before you
 roll**, so you can mortgage or sell to raise money when you need it. Short on
 rent? The game sells houses and mortgages for you, in that order, before you go
-under; what's left transfers to the driver you owe.
+under; what's left transfers to the driver you owe. The bank's building supply
+is real — **32 houses and 12 hotels**, counted live in the top bar: when the
+houses run out, building waits for one to come back, and a hotel only breaks
+into four houses if the bank actually has them. Locked buttons always say why.
 
 ## Trading
 
 Trade offers one of your areas for one of another driver's. The other driver
 weighs printed prices *and* whether the area completes a colour group for it,
-then accepts or declines. Houses on traded areas come back to the bank at half
-price. Computer drivers also propose trades to complete their own groups.
+then accepts or declines — and the offer, accepted or refused, plays as a
+visible banner, never a silent event. Houses on traded areas come back to the
+bank at half price. Computer drivers also propose trades to complete their own
+groups.
 
 ## Leaderboard
 

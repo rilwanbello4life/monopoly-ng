@@ -1,7 +1,9 @@
-/* ai.js — the drivers that play themselves. One decision per call; the UI keeps
-   calling aiStep while it is an AI's turn, with a small delay so you can watch.
+/* ai.js — the drivers that play themselves. ONE decision per call: the UI
+   pumps us again only after the previous action's animation has fully played
+   (dice settle, piece walk, banner, coin), so every buy, build, bid and trade
+   is watchable as it happens — never taken before the cue finishes.
    Strategy: buy what it can afford with a cash buffer, build evenly once it owns
-   a full group, pay its way out of the traffic jam on the third try. */
+   a full group, play a kept Get Out Free card, else pay on the third try. */
 
 const BUFFER = 80; // units kept in reserve after buying/building (₦4m)
 
@@ -31,34 +33,35 @@ export function aiStep(game) {
   if (!p.ai) return false;
 
   if (g.phase === 'roll') {
-    if (p.inJail && p.jailTries >= 2 && p.money >= 50) g.payJail();
+    if (p.inJail && p.jailCards) g.useJailCard(); // a kept card beats paying
+    else if (p.inJail && p.jailTries >= 2 && p.money >= 50) g.payJail();
     else g.roll();
     return true;
   }
 
   if (g.phase !== 'act') return false;
 
-  // Buy: take it if it completes a group, is cheap, or leaves a buffer.
+  // Buy: take it if it completes a group, is cheap, or leaves a buffer —
+  // but only when the cash is really there (buy() no-ops when short, and one
+  // action per call means a no-op would spin forever).
   if (a.buy) {
     const b = g.board[p.pos];
     const completes = b.t === 'p' &&
       g.groupOf(b).filter(q => q.o === g.cur || q === b).length === g.groupOf(b).length;
     const price = g.priceOf(b);
-    if (completes || p.money - price >= 40) g.buy(); // buy nearly everything — development wins, hoarding loses
-    else { g.decline(); return true; } // can't afford it — pass and let the block auction it
+    if (p.money >= price && (completes || p.money - price >= 40)) g.buy(); // development wins, hoarding loses
+    else g.decline(); // can't afford it — pass and let the block auction it
+    return true;
   }
 
   // Trade: complete a group — one trade per turn, or drivers ping-pong forever.
   if (a.trade && !g.tradedThisTurn && tryTrade(g)) return true;
 
-  // Build: cheapest buildable first, keep a buffer.
-  let guard = 40;
-  while (a.build.length && guard--) {
+  // Build: cheapest buildable first, keep a buffer — ONE build per call, so
+  // each house going up gets its own banner, pop and coin before the next.
+  if (a.build.length) {
     const i = a.build.sort((x, y) => g.houseCost(g.board[x]) - g.houseCost(g.board[y]) || x - y)[0];
-    const cost = g.houseCost(g.board[i]);
-    if (p.money - cost < BUFFER / 2) break; // build harder than it buys — development wins games
-    g.build(i);
-    a.build = a.build.filter(j => g.canBuildAt(j));
+    if (p.money - g.houseCost(g.board[i]) >= BUFFER / 2) { g.build(i); return true; } // build harder than it buys
   }
 
   if (a.extraRoll) g.roll();

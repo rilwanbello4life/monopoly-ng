@@ -33,6 +33,12 @@ function run(nPlayers, chest) {
         throw new Error('uneven build in group ' + t.n);
     }
   });
+  /* building supply is conserved: bank + board = 32 houses, 12 hotels, always */
+  const hOn = g.board.reduce((s, t) => s + (t.h >= 1 && t.h <= 4 ? t.h : 0), 0);
+  const h5 = g.board.filter(t => t.h === 5).length;
+  if (g.houses < 0 || g.hotels < 0) throw new Error('negative building supply');
+  if (g.houses + hOn !== 32) throw new Error('house supply leak: ' + (g.houses + hOn));
+  if (g.hotels + h5 !== 12) throw new Error('hotel supply leak: ' + (g.hotels + h5));
   return g;
 }
 

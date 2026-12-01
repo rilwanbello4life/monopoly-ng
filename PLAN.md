@@ -395,6 +395,38 @@ a build step against the "plain files" decision. What landed:
 - Verified: content.mjs passes with new 16/16/16 + no-card-ref + cross-deck
   id checks; sim alternates both CDA editions — 120/120 games clean.
 
+## The 2026-11-30 round 2 (rules completeness + one action per animation)
+- Full rules audit against the official game. Four gaps found and closed:
+  - **Get Out of Jail Free cards are now kept** (`jailCards`) when drawn
+    outside the jam, played later instead of paying — with a 🃏 badge on the
+    holder, a "Play Get Out Free card" button in the jam, and the AI using
+    them before paying. The two card texts carry the keep clause.
+  - **The bank's building supply is real**: 32 houses / 12 hotels, shown in
+    the top bar. Building waits when they run out; a hotel only breaks back
+    into 4 houses if the bank has them; supply returns on sell, bankruptcy
+    and trade. Locked build/sell buttons say exactly why.
+  - **Doubles that get you out of jail no longer grant an extra roll** and
+    don't count toward the three-doubles trip (official rule).
+  - **Auction bidding opens at the player next to the one who passed**
+    (was starting at seat 0).
+- Pacing audit ("never act before the animation completes"): two violations
+  fixed — aiStep took many actions per call (buy + trade + a 40-build spree +
+  end turn all before one frame), now it takes exactly ONE decision per call
+  so the UI's gate (dice settle → walk → banner → coin) plays between every
+  buy, build, bid and trade; and clicking the dice bypassed the blockUntil
+  gate, letting a human re-roll while the piece was still walking.
+- Also: forced liquidation now flies coins like every other money movement
+  (it silently mutated balances before), and a declined trade offer gets a
+  banner instead of being a silent sfx.
+- Documented simplifications (deliberate, not bugs): mortgaged areas stay
+  mortgaged when they change hands at bankruptcy (the 10% is charged on
+  redeeming); the utility card pays 10× the dice just rolled, not a fresh
+  roll; auctions use a fixed min-bid/increment; trades are property-for-
+  property with no cash or card consideration; building/mortgaging is open
+  any time on your own turn, not between turns.
+- Verified: sim adds supply-conservation invariants (bank+board = 32/12 at
+  every game end) — 360/360 games clean across both CDA editions.
+
 ## Needs your input (updated)
 - Pass & play replaced fake online for matched players — confirm this framing,
   or green-light a real websocket server for true multiplayer.

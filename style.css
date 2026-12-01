@@ -60,6 +60,10 @@ h3 { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: v
 }
 #turnchip.mine { border-color: var(--gold); box-shadow: 0 0 14px rgba(233,196,106,.25) }
 .ai-tag { font-size: 10px; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px }
+/* the bank's building supply, shown in the top bar — shortages are a real rule */
+.supply { font-size: 12px; color: var(--dim); letter-spacing: .04em; white-space: nowrap }
+/* a held Get Out of Jail Free card, shown beside its owner's name */
+.jcard { font-size: 10px; color: var(--gold); border: 1px solid var(--line); border-radius: 999px; padding: 1px 6px }
 
 /* ---------- game layout ---------- */
 #screen-game {

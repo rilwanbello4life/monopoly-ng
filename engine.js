@@ -53,9 +53,12 @@ export class Game {
     this.pendingCard = null;  // drawn card awaiting the player's acknowledgement
     this.chance = shuffle(chance.slice());
     this.chest = shuffle(chest.slice());
+    this.houses = 32;          // the bank's building supply — real Monopoly
+    this.hotels = 12;          // runs short sometimes; that shortage is the rule
     this.players = players.map(p => ({
       ...p, pos: 0, money: START_CASH,
       inJail: false, jailTries: 0, doubles: 0, dead: false,
+      jailCards: 0,            // Get Out of Jail Free cards kept until needed
     }));
     this.suddenDeath = suddenDeath;
     this.cur = 0;
@@ -155,6 +158,15 @@ export class Game {
     if (p.inJail) { p.inJail = false; p.jailTries = 0; this.act('free', this.cur, `walks out of ${this.jailName}`, JAIL_TILE); this.log(`${p.name} walks out of ${this.jailName}.`, 'gain'); this.sfx('jail-out'); }
   }
 
+  useJailCard() { // play a kept Get Out of Jail Free card instead of paying
+    const p = this.P;
+    if (!p.inJail || !p.jailCards || (this.phase !== 'roll' && this.phase !== 'act')) return;
+    p.jailCards--;
+    this.log(`${p.name} plays a Get Out of Jail Free card.`, 'gain');
+    this.freeJail();
+    this.emit('state');
+  }
+
   payJail() { // only before rolling, only from jail
     const p = this.P;
     if (this.phase !== 'roll' || !p.inJail) return;
@@ -221,7 +233,17 @@ export class Game {
       case 'advanceTo': this.advanceTo(a.tile); break;
       case 'advance': this.advance(a.n); break;
       case 'jail': this.goJail(); break;
-      case 'freeJail': this.freeJail(); break;
+      case 'freeJail': {
+        /* the real card is KEPT until needed — drawn outside the jam it waits
+           in your pocket (jailCards) instead of going to waste */
+        if (p.inJail) this.freeJail();
+        else {
+          p.jailCards++;
+          this.act('jailcard', this.cur, 'keeps a Get Out of Jail Free card', JAIL_TILE);
+          this.log(`${p.name} keeps a Get Out of Jail Free card until needed.`, 'gain');
+        }
+        break;
+      }
       case 'gain': p.money += a.n; this.transfer(null, this.cur, a.n); this.log(`${p.name} takes ${fmt(a.n * SCALE)}.`, 'gain'); break;
       case 'pay': this.transfer(this.cur, null, a.n); this.charge(p, a.n, null, `${p.name} pays ${fmt(a.n * SCALE)}.`); break;
       case 'payEach': {
@@ -304,16 +326,24 @@ export class Game {
     }
   }
 
-  /* Sell houses (even, from the richest group) then mortgage until `need` is covered. */
+  /* Sell buildings (even, from the richest group) then mortgage until `need`
+     is covered. A hotel only breaks down when the bank has 4 houses to take
+     its place; if nothing can be sold, the caller goes bankrupt. Every sale
+     flies a coin so the raise-funds scramble is watchable, not just readable. */
   liquidate(p, need) {
     const pi = this.players.indexOf(p);
     while (p.money < need) {
-      const withHouses = this.board.filter(b => b.o === pi && b.h > 0);
-      if (withHouses.length) {
-        const maxH = Math.max(...withHouses.map(b => b.h));
-        const b = withHouses.filter(q => q.h === maxH).sort((x, y) => y.p - x.p)[0];
+      const withHouses = this.board
+        .map((b, i) => ({ b, i }))
+        .filter(x => x.b.o === pi && x.b.h > 0)
+        .sort((x, y) => y.b.h - x.b.h || y.b.p - x.b.p);
+      const sel = withHouses.find(x => x.b.h < 5 || this.houses >= 4);
+      if (sel) {
+        const { b, i } = sel;
+        if (b.h === 5) { this.hotels++; this.houses -= 4; } else this.houses++;
         b.h--; p.money += this.houseCost(b) / 2;
-        this.act('sell', pi, `must sell a house at ${b.n}`, this.board.indexOf(b));
+        this.transfer(null, p, this.houseCost(b) / 2, i);
+        this.act('sell', pi, `must sell a house at ${b.n}`, i);
         this.log(`${p.name} sells a house at ${b.n} for ${fmt(this.houseCost(b) / 2 * SCALE)}.`, 'loss');
         continue;
       }
@@ -321,6 +351,7 @@ export class Game {
       if (!unmortgaged.length) break;
       const b = unmortgaged.sort((x, y) => x.p - y.p)[0];
       b.mortgaged = true; p.money += this.mortgageValue(b);
+      this.transfer(null, p, this.mortgageValue(b), this.board.indexOf(b));
       this.act('mortgage', pi, `must mortgage ${b.n}`, this.board.indexOf(b));
       this.log(`${p.name} mortgages ${b.n} for ${fmt(this.mortgageValue(b) * SCALE)}.`, 'loss');
     }
@@ -333,7 +364,8 @@ export class Game {
     const taken = []; // areas changing hands — the UI pulses each one
     this.board.forEach((b, i) => {
       if (b.o !== pi) return;
-      b.h = 0; // houses go back to the bank
+      if (b.h === 5) this.hotels++; else if (b.h > 0) this.houses += b.h; // buildings back to the bank
+      b.h = 0;
       if (creditor != null) { b.o = creditor; taken.push(i); }
       else { b.o = null; b.mortgaged = false; }
     });
@@ -369,9 +401,12 @@ export class Game {
   decline() {
     if (!this.canBuy()) return;
     const b = this.board[this.P.pos];
+    /* bidding opens at the player NEXT TO the one who passed (real rule) */
+    const live = this.players.map((q, i) => i).filter(i => !this.players[i].dead);
+    const start = live.indexOf(this.cur);
     this.auction = {
       tile: this.P.pos, high: 0, highBy: null, passed: new Set(),
-      order: this.players.map((q, i) => i).filter(i => !this.players[i].dead), idx: 0,
+      order: [...live.slice(start + 1), ...live.slice(0, start)], idx: 0,
     };
     this.phase = 'auction';
     this.declinedAt = this.P.pos; this.declinedBy = this.cur; // no re-declining after a no-bid
@@ -433,11 +468,15 @@ export class Game {
     if (b.t !== 'p' || b.o !== this.cur || b.mortgaged || (b.h || 0) >= HOUSE_MAX) return false;
     if (!this.groupUnmortgaged(b, this.cur)) return false;
     const minH = Math.min(...this.groupOf(b).map(q => q.h || 0));
-    return (b.h || 0) === minH && this.P.money >= this.houseCost(b);
+    if ((b.h || 0) !== minH || this.P.money < this.houseCost(b)) return false;
+    /* the bank's supply is finite: 32 houses, 12 hotels — when they run out,
+       you wait for one to come back. A hotel trades four houses for one hotel. */
+    return (b.h || 0) === 4 ? this.hotels > 0 : this.houses > 0;
   }
   build(i) {
     if (!this.canBuildAt(i)) return;
     const b = this.board[i], c = this.houseCost(b);
+    if (b.h === 4) { this.hotels--; this.houses += 4; } else this.houses--;
     this.P.money -= c; b.h = (b.h || 0) + 1;
     this.transfer(this.cur, null, c, null, i);
     this.act('build', this.cur, `${b.h === HOUSE_MAX ? 'a hotel' : 'a house'} up at ${b.n} · ${fmt(c * SCALE)}`, i);
@@ -450,11 +489,13 @@ export class Game {
     const b = this.board[i];
     if (b.t !== 'p' || b.o !== this.cur || !(b.h > 0)) return false;
     const maxH = Math.max(...this.groupOf(b).map(q => q.h || 0));
-    return (b.h || 0) === maxH; // even-sell: only from the most developed
+    if ((b.h || 0) !== maxH) return false; // even-sell: only from the most developed
+    return b.h < 5 || this.houses >= 4; // a hotel breaks into houses only if the bank has them
   }
   sellHouse(i) {
     if (!this.canSellAt(i)) return;
     const b = this.board[i];
+    if (b.h === 5) { this.hotels++; this.houses -= 4; } else this.houses++;
     b.h--; this.P.money += this.houseCost(b) / 2;
     this.transfer(null, this.cur, this.houseCost(b) / 2, i);
     this.act('sell', this.cur, `sells a house at ${b.n}`, i);
@@ -504,9 +545,14 @@ export class Game {
     const A = this.board[x], B = this.board[y];
     if (A.o !== i || B.o !== j || this.players[j].dead) return { ok: false, why: 'That trade is not possible.' };
     const gives = this.tradeValue(j, x), gets = this.tradeValue(j, y);
-    if (gets < gives) { this.sfx('trade-decline'); return { ok: false, why: `${this.players[j].name} declines: ${B.n} is worth more to them than ${A.n}.` }; }
-    if (A.h) { this.players[i].money += this.houseCost(A) / 2; A.h = 0; }
-    if (B.h) { this.players[j].money += this.houseCost(B) / 2; B.h = 0; }
+    if (gets < gives) {
+      /* the offer and its refusal are a visible step, not a silent one */
+      this.act('offer', i, `offers ${A.n} for ${B.n} — ${this.players[j].name} declines`, x, y);
+      this.sfx('trade-decline');
+      return { ok: false, why: `${this.players[j].name} declines: ${B.n} is worth more to them than ${A.n}.` };
+    }
+    if (A.h) { this.players[i].money += this.houseCost(A) / 2; if (A.h === 5) this.hotels++; else this.houses += A.h; A.h = 0; }
+    if (B.h) { this.players[j].money += this.houseCost(B) / 2; if (B.h === 5) this.hotels++; else this.houses += B.h; B.h = 0; }
     A.o = j; B.o = i;
     this.tradedThisTurn = true;
     this.act('trade', i, `trades ${A.n} for ${B.n}`, x, y);
@@ -529,6 +575,7 @@ export class Game {
     this.emit('dice', { d1, d2 });
     this.log(`${p.name} rolls ${d1} + ${d2} = ${s}.`);
 
+    const wasInJail = p.inJail;
     if (p.inJail) {
       if (d1 === d2) { p.inJail = false; p.jailTries = 0; this.act('free', this.cur, `rolls out of ${this.jailName}`, JAIL_TILE); this.sfx('jail-out'); this.log(`Doubles — out of ${this.jailName}.`, 'gain'); }
       else {
@@ -549,7 +596,9 @@ export class Game {
       }
     }
 
-    const dbl = d1 === d2;
+    /* Doubles that get you OUT of the jam move you but earn no extra roll and
+       don't count toward the three-doubles trip to jail (real rule). */
+    const dbl = d1 === d2 && !wasInJail;
     if (dbl) {
       p.doubles++;
       if (p.doubles === 3) {
@@ -561,11 +610,10 @@ export class Game {
       }
     } else p.doubles = 0;
 
-    const wasJail = p.inJail;
     this.advance(s);
     if (this.winner != null) { this.emit('state'); return; }
     // bust or sent to the jam mid-move: the turn is over, doubles chain or not
-    if (p.dead || (p.inJail && !wasJail)) { this.extraRoll = false; this.endTurn(); return; }
+    if (p.dead || p.inJail) { this.extraRoll = false; this.endTurn(); return; }
     // a card drawn on the landing holds the turn in 'card' until acknowledged
     this.phase = this.pendingCard ? 'card' : 'act';
     this.extraRoll = dbl;
@@ -612,7 +660,7 @@ export class Game {
   /* What the current driver may do right now — the UI and the AI both read this. */
   legalActions() {
     const p = this.P, pi = this.cur;
-    const a = { roll: false, payJail: false, buy: false, end: false, extraRoll: false,
+    const a = { roll: false, payJail: false, useJailCard: false, buy: false, end: false, extraRoll: false,
                 build: [], sell: [], mortgage: [], unmortgage: [], trade: false };
     if (this.winner != null) return a;
     if (this.phase === 'auction') {
@@ -625,6 +673,7 @@ export class Game {
     if (this.phase === 'roll') {
       a.roll = true;
       a.payJail = p.inJail && p.money >= JAIL_PAY;
+      a.useJailCard = p.inJail && p.jailCards > 0;
     } else if (this.phase === 'act') {
       a.roll = this.extraRoll;
       a.buy = this.canBuy();

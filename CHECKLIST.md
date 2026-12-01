@@ -1,5 +1,11 @@
 # Checklist — Nigerian Monopoly
-Updated: 2026-11-30 (card decks). [x] done · [ ] planned · [?] needs your input
+Updated: 2026-11-30 (rules audit). [x] done · [ ] planned · [?] needs your input
+
+## Done — 2026-11-30 round 14 (rules completeness + one action per animation)
+[x] Full rules audit vs the official game; four gaps closed: Get Out of Jail Free cards are kept when drawn outside the jam (🃏 badge, "Play card" button, AI uses them before paying); the bank's 32-house/12-hotel supply is enforced and shown in the top bar (hotels break back only when houses exist; supply returns on sell/bust/trade); doubles that get you out of jail no longer grant an extra roll or count toward three-doubles; declined-property auctions open at the next player
+[x] Pacing: aiStep now takes ONE decision per call so the UI's animation gate (dice settle → walk → banner → coin) plays between every AI buy, build, bid and trade — no action is taken before the last animation completes; clicking the dice mid-walk is ignored (it used to bypass the gate)
+[x] Forced liquidation flies coins like every other money movement; declined trade offers raise a banner instead of being silent; locked build/sell buttons explain supply shortages precisely
+[x] Verified: targeted checks for all four rules pass; sim adds supply-conservation invariants (bank+board = 32/12 every game) — 360/360 games clean across both CDA editions; content.mjs green
 
 ## Done — 2026-11-30 round 13 (canonical card decks, two CDA editions)
 [x] The American card inventory (16 Chance, 16 CC 2008–2021, 16 CC 2021+) saved as boards/CARDS-REFERENCE.md — the slot-by-slot mapping reference for every city; original card text lives nowhere else
