@@ -1,5 +1,230 @@
 {
   "tiles": {},
   "cards": {},
-  "pools": {}
+  "pools": {
+    "event.property-brown-1-arrive": [
+      "Igbogbo. Far, quiet, and cheap for a reason.",
+      "You have reached the end of the Ikorodu axis. Network is one bar."
+    ],
+    "event.property-brown-1-rent": [
+      "Rent in Igbogbo, and the landlord still wants it in full.",
+      "Small area, small money, same wahala."
+    ],
+    "event.property-brown-2-arrive": [
+      "Agric. The bus stop everybody passes and nobody admires.",
+      "Agric is open for business, if you can call it that."
+    ],
+    "event.property-brown-2-rent": [
+      "Agric rent. The landlord counted it twice.",
+      "Even Agric is collecting now. Times are hard."
+    ],
+    "event.property-light-1-arrive": [
+      "Onipanu. The traffic starts here and ends nowhere.",
+      "Welcome to Onipanu. Hold your phone well."
+    ],
+    "event.property-light-1-rent": [
+      "Onipanu rent, paid in the middle of go-slow.",
+      "The landlord is waiting at the bus stop with a receipt book."
+    ],
+    "event.property-light-2-arrive": [
+      "Mushin. Walk with confidence and nothing in your back pocket.",
+      "Mushin received you. Do not look lost."
+    ],
+    "event.property-light-2-rent": [
+      "Mushin rent. Nobody negotiates here.",
+      "You will pay, and you will pay on time."
+    ],
+    "event.property-light-3-arrive": [
+      "Oke-Afa. Fairly decent, until it rains.",
+      "Oke-Afa, where the canal has opinions."
+    ],
+    "event.property-light-3-rent": [
+      "Oke-Afa rent, plus a silent drainage levy.",
+      "The landlord here also doubles as the CDA treasurer."
+    ],
+    "event.property-pink-1-arrive": [
+      "Isolo. Mama Put is open and the aroma is doing the marketing.",
+      "Isolo. Everybody here knows somebody who knows somebody."
+    ],
+    "event.property-pink-1-rent": [
+      "Isolo rent. Settle it before the gossip starts.",
+      "The landlord sent his nephew. The nephew is not smiling."
+    ],
+    "event.property-pink-2-arrive": [
+      "Mafoluku. Planes overhead, potholes underneath.",
+      "Mafoluku welcomes you, loudly."
+    ],
+    "event.property-pink-2-rent": [
+      "Mafoluku rent, shouted over an aircraft.",
+      "Pay quick — another plane is coming."
+    ],
+    "event.property-pink-3-arrive": [
+      "Okota. Quiet streets, loud generators.",
+      "Okota. The estate gate closes at eleven, strictly."
+    ],
+    "event.property-pink-3-rent": [
+      "Okota rent, and the service charge is separate.",
+      "The landlord here sends a reminder on the 25th. Every month."
+    ],
+    "event.property-orange-1-arrive": [
+      "Ajeromi. Dense, busy, and nobody is standing still.",
+      "Ajeromi. Mind the wheelbarrow."
+    ],
+    "event.property-orange-1-rent": [
+      "Ajeromi rent, counted in front of witnesses.",
+      "No instalments here. The landlord has heard every story."
+    ],
+    "event.property-orange-2-arrive": [
+      "Palm Grove. Old money, older buildings.",
+      "Palm Grove. The trees are gone but the name remains."
+    ],
+    "event.property-orange-2-rent": [
+      "Palm Grove rent. The landlord inherited it and the attitude.",
+      "Pay and go. The caretaker is watching from the balcony."
+    ],
+    "event.property-orange-3-arrive": [
+      "Surulere. Football, jollof, and nobody keeps quiet.",
+      "Surulere. Somebody is already arguing about a match."
+    ],
+    "event.property-orange-3-rent": [
+      "Surulere rent, collected between two arguments.",
+      "The landlord supports a different club. Pay and leave."
+    ],
+    "event.property-red-1-arrive": [
+      "Festac Town. Numbered closes, planned once, and never again.",
+      "Festac. Tell them your close number or you will circle forever."
+    ],
+    "event.property-red-1-rent": [
+      "Festac rent, and the landlord still calls it “the scheme”.",
+      "Two years in advance, as is the custom."
+    ],
+    "event.property-red-2-arrive": [
+      "Apapa. Containers everywhere and the road gave up long ago.",
+      "Apapa. Your car has just aged two years."
+    ],
+    "event.property-red-2-rent": [
+      "Apapa rent, haggled beside a parked trailer.",
+      "The landlord is in the port. Drop it with the gateman."
+    ],
+    "event.property-red-3-arrive": [
+      "Amuwo-Odofin. Planned, gated, and proud of both.",
+      "Amuwo-Odofin. The estate has rules, and a WhatsApp group."
+    ],
+    "event.property-red-3-rent": [
+      "Amuwo rent, plus estate dues, plus security levy.",
+      "The landlord replied your message with one word: “Transfer”."
+    ],
+    "event.property-yellow-1-arrive": [
+      "Ilupeju. Factories by day, quiet by night.",
+      "Ilupeju. Somewhere here, something is being manufactured."
+    ],
+    "event.property-yellow-1-rent": [
+      "Ilupeju rent, and they want a proper invoice.",
+      "The landlord is a company. The company does not negotiate."
+    ],
+    "event.property-yellow-2-arrive": [
+      "Anifowose. Ikeja proper, for people who know.",
+      "Anifowose. The market is three minutes away on foot."
+    ],
+    "event.property-yellow-2-rent": [
+      "Anifowose rent. The landlord lives upstairs and he saw you come in.",
+      "Pay before Friday — there is a meeting on Saturday."
+    ],
+    "event.property-yellow-3-arrive": [
+      "Ikeja. The capital. Everybody is going somewhere important.",
+      "Ikeja. Suddenly everything costs more."
+    ],
+    "event.property-yellow-3-rent": [
+      "Ikeja rent. Capital city prices, capital city attitude.",
+      "The landlord quoted it in dollars first, then relented."
+    ],
+    "event.property-green-1-arrive": [
+      "Sangotedo. New builds as far as the eye can see.",
+      "Sangotedo. There was bush here last year."
+    ],
+    "event.property-green-1-rent": [
+      "Sangotedo rent. New estate, new rules, new charges.",
+      "The developer is still owing, but your rent is due."
+    ],
+    "event.property-green-2-arrive": [
+      "Ajah. One roundabout, infinite patience.",
+      "Ajah. You will be here for a while. Settle in."
+    ],
+    "event.property-green-2-rent": [
+      "Ajah rent, and the traffic added a surcharge.",
+      "The landlord is stuck at the roundabout. Send it."
+    ],
+    "event.property-green-3-arrive": [
+      "Lekki. Toll gate behind you, ambition in front.",
+      "Lekki. Every third building is a short-let."
+    ],
+    "event.property-green-3-rent": [
+      "Lekki rent, two years upfront, agent fee separate.",
+      "The Lekki landlord does not do monthly. Ever."
+    ],
+    "event.property-blue-1-arrive": [
+      "Ikoyi. The air even smells expensive.",
+      "Ikoyi. Lower your voice and raise your budget."
+    ],
+    "event.property-blue-1-rent": [
+      "Ikoyi rent. The figure alone is a humbling experience.",
+      "They quoted it calmly, which somehow made it worse."
+    ],
+    "event.property-blue-2-arrive": [
+      "Banana Island. The gate alone has a gate.",
+      "Banana Island. Somebody’s generator costs more than your car."
+    ],
+    "event.property-blue-2-rent": [
+      "Banana Island rent. This is the one that ends careers.",
+      "The landlord is abroad. The lawyer will collect."
+    ],
+    "event.hub-1-arrive": [
+      "Murtala Muhammed Airport. Everybody is either arriving or pretending to.",
+      "The airport. Somebody is crying at arrivals already."
+    ],
+    "event.hub-1-rent": [
+      "Airport levy. They charge you for breathing here.",
+      "Pay the hub owner. Your flight will not wait."
+    ],
+    "event.hub-2-arrive": [
+      "Oshodi Interchange. Hold everything you own.",
+      "Oshodi. Three levels of organised confusion."
+    ],
+    "event.hub-2-rent": [
+      "Oshodi fare, and the conductor has no change.",
+      "Pay the hub owner before the bus moves."
+    ],
+    "event.hub-3-arrive": [
+      "Lagos Port Complex. Cranes, containers and paperwork.",
+      "The port. Your goods have been “cleared” for two weeks."
+    ],
+    "event.hub-3-rent": [
+      "Port charges. Demurrage is a real thing.",
+      "Settle the hub owner or your container stays."
+    ],
+    "event.hub-4-arrive": [
+      "Tin Can Island Port. Trailers as far as the eye can see.",
+      "Tin Can. The queue started last Tuesday."
+    ],
+    "event.hub-4-rent": [
+      "Tin Can charges. Somebody must be settled.",
+      "Pay the hub owner and thank them for the privilege."
+    ],
+    "event.utility-1-arrive": [
+      "The light bill has found you.",
+      "Estimated billing. You were not even around."
+    ],
+    "event.utility-1-rent": [
+      "Pay up — they have not restored light, but they have sent the bill.",
+      "The meter is “faulty”. The bill is not."
+    ],
+    "event.utility-2-arrive": [
+      "Borehole levy. The water tastes like money.",
+      "The tank is empty and somebody must pay to fill it."
+    ],
+    "event.utility-2-rent": [
+      "Water bill. The pump has been running on your account.",
+      "No water, full bill. Welcome."
+    ]
+  }
 }

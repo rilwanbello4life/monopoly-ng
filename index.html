@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c1216">
+<meta name="mobile-web-app-capable" content="yes">
 <title>Nigerian Monopoly — Lagos</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -13,9 +15,10 @@
   <span id="turnchip" aria-live="polite"></span>
   <span class="spacer"></span>
   <span id="supply" class="supply" title="Houses and hotels left with the bank — when they run out, building waits"></span>
+  <button id="btn-speed" class="ghost" aria-label="Animation speed">⏱️<span class="lbl"> Normal</span></button>
   <button id="btn-sound" class="ghost" aria-label="Toggle sound">🔊</button>
-  <button id="btn-board" class="ghost">🏆 Leaderboard</button>
-  <button id="btn-rules" class="ghost">? Rules</button>
+  <button id="btn-board" class="ghost wide-only">🏆<span class="lbl"> Leaderboard</span></button>
+  <button id="btn-rules" class="ghost wide-only">?<span class="lbl"> Rules</span></button>
 </header>
 
 <main id="app">
@@ -25,33 +28,56 @@
     <div id="flowcard" class="flowcard" role="dialog" aria-label="Game setup"></div>
   </section>
 
-  <!-- game: players | board | log -->
+  <!-- game. Wide: drivers | board | log in three columns. Phone: the board
+       is the screen — drivers ride a strip above it, the controls sit in a
+       thumb bar below it, and holdings and the log are swipe-up sheets. -->
   <section id="screen-game" hidden>
-    <aside id="left">
-      <h3>Drivers</h3>
-      <div id="players"></div>
+    <div id="players" aria-label="Drivers"></div>
+
+    <aside id="left" class="sheet" aria-label="Your areas">
+      <button class="sheetclose" data-sheet-close aria-label="Close">✕</button>
       <div id="holdings"></div>
       <div id="dock" hidden></div>
     </aside>
 
-    <div id="boardwrap">
-      <div id="board" role="group" aria-label="Monopoly board"></div>
-      <div id="boardart" aria-hidden="true"><span id="artword"></span><i class="ring"></i><i class="ring r2"></i></div>
-      <div id="toklayer" aria-hidden="true"></div>
-      <div id="cardfly" aria-hidden="true"></div>
-      <!-- action feed: "who did what" banner, raised by ui.js on every action -->
-      <div id="banner" role="status" aria-live="polite"></div>
+    <!-- the stage: the board, and the controls that sit over its middle on a
+         wide screen and directly under it within thumb reach on a phone -->
+    <div id="stage">
+      <div id="boardwrap">
+        <div id="board" role="group" aria-label="Monopoly board"></div>
+        <div id="boardart" aria-hidden="true"><span id="artword"></span><i class="ring"></i><i class="ring r2"></i></div>
+        <div id="toklayer" aria-hidden="true"></div>
+        <div id="cardfly" aria-hidden="true"></div>
+        <!-- action feed: "who did what" banner, raised by ui.js on every action -->
+        <div id="banner" role="status" aria-live="polite"></div>
+      </div>
+
       <div id="centre">
+        <!-- phone only: the last few log lines, so the space a square board
+             leaves on a tall screen carries the story instead of nothing -->
+        <div id="ticker" aria-hidden="true"></div>
         <p id="prompt" aria-live="polite"></p>
-        <div id="dice" role="button" tabindex="0" aria-label="Dice — click to roll"></div>
-        <div id="actions"></div>
+        <div id="controls">
+          <div id="dice" role="button" tabindex="0" aria-label="Dice — tap to roll"></div>
+          <div id="actions"></div>
+        </div>
       </div>
     </div>
 
-    <aside id="right">
+    <aside id="right" class="sheet" aria-label="Game log">
+      <button class="sheetclose" data-sheet-close aria-label="Close">✕</button>
       <h3>Game log</h3>
       <div id="log" aria-live="polite"></div>
     </aside>
+
+    <!-- phone only: the tab bar that opens the sheets -->
+    <nav id="mobilebar" aria-label="Game panels">
+      <button data-sheet="areas"><span class="mbico">🏠</span>Areas</button>
+      <button data-sheet="log"><span class="mbico">📜</span>Log</button>
+      <button id="mb-board"><span class="mbico">🏆</span>Scores</button>
+      <button id="mb-rules"><span class="mbico">❓</span>Rules</button>
+    </nav>
+    <div id="scrim" hidden></div>
   </section>
 </main>
 

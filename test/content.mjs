@@ -75,6 +75,65 @@ check('drawLine returns a state line', ['lagos line'].includes(drawLine('lagos',
 check('drawLine falls back to shared', drawLine('nowhere', 'card.chance.flavor').text === 'shared flavor');
 check('drawLine on empty pool is null', drawLine('lagos', 'event.win') === null);
 
+/* ---------- the shipped tier files ----------
+   The banter is only banter if it is actually there. These read the real
+   JSON off disk and check that every moment the game can narrate has lines
+   behind it, and that nothing in them points at a key the game never asks
+   for (a typo in a pool key is silent at runtime — it just never fires). */
+{
+  const fs = await import('node:fs');
+  const url = await import('node:url');
+  const here = p => url.fileURLToPath(new URL('../' + p, import.meta.url));
+  const read = p => JSON.parse(fs.readFileSync(here(p), 'utf8'));
+  const sharedFile = read('content/shared.json');
+  const lagosFile = read('content/states/lagos.json');
+
+  const poolOk = (o, k) => Array.isArray(o.pools[k]) && o.pools[k].length >= 2 && o.pools[k].every(s => typeof s === 'string' && s.trim());
+
+  /* shared tier: the moments every city shares */
+  const SHARED_KEYS = [
+    'event.pass-go', 'event.go-jail', 'event.jail-out', 'event.jail-stuck', 'event.tax',
+    'event.buy', 'event.build', 'event.hotel', 'event.bust', 'event.win', 'event.doubles',
+    'event.trade-accept', 'event.trade-decline', 'event.auction', 'event.bank-auction',
+    'event.sold', 'event.nobid', 'event.sell', 'event.forced-sell', 'event.mortgage',
+    'event.forced-mortgage', 'event.redeem', 'event.interest', 'event.jail-card',
+    'event.jail-visit', 'event.park', 'event.land-go',
+    'card.chance.flavor', 'card.cargo.flavor',
+  ];
+  const missingShared = SHARED_KEYS.filter(k => !poolOk(sharedFile, k));
+  check(`shared tier has lines for all ${SHARED_KEYS.length} generic moments` +
+    (missingShared.length ? ` — missing ${missingShared.join(', ')}` : ''), missingShared.length === 0);
+
+  /* state tier: arriving at and paying rent on every ownable area */
+  const labelled = BOARDS.lagos.board.map(t => ({ ...t }));
+  (await import('../engine.js')).assignLabels(labelled);
+  const wanted = [];
+  labelled.forEach(t => {
+    if (t.t === 'p' || t.t === 'rail' || t.t === 'util') wanted.push(`event.${t.label}-arrive`, `event.${t.label}-rent`);
+  });
+  const missingState = wanted.filter(k => !poolOk(lagosFile, k));
+  check(`lagos tier has lines for all ${wanted.length} arrive/rent moments` +
+    (missingState.length ? ` — missing ${missingState.slice(0, 5).join(', ')}` : ''), missingState.length === 0);
+
+  const strays = Object.keys(lagosFile.pools).filter(k => !wanted.includes(k) && !SHARED_KEYS.includes(k));
+  check(`no lagos pool key the game never asks for` + (strays.length ? ` — ${strays.slice(0, 5).join(', ')}` : ''), strays.length === 0);
+
+  /* text and audio share one namespace: an event pool only ever fires if the
+     engine emits that label, and the audio manifest is the list of labels it
+     emits (test/manifests.mjs keeps that list honest). */
+  const audioLabels = new Set(Object.keys(read('audio/shared/manifest.json')));
+  const unreachable = Object.keys(sharedFile.pools)
+    .filter(k => k.startsWith('event.') && !audioLabels.has(k.slice(6)));
+  check('every shared event pool matches a label the engine emits' +
+    (unreachable.length ? ` — ${unreachable.join(', ')}` : ''), unreachable.length === 0);
+
+  /* the pools are read with the real loader too, not just as JSON */
+  setContentData('shared', sharedFile);
+  setContentData('lagos-real', lagosFile);
+  check('a shipped line comes back through drawLine', typeof drawLine('lagos-real', 'event.hub-2-rent').text === 'string');
+  check('and falls back to the shared tier when the state is silent', drawLine('lagos-real', 'event.win').tier === 'shared');
+}
+
 /* ---------- malformed tiers never throw ---------- */
 setContentData('bad', { pools: { 'event.buy': 'not an array' }, tiles: { 'x': 'no' } });
 check('malformed pool ignored', resolvePool('bad', 'event.buy').tier === 'shared'); // falls through to shared

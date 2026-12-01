@@ -1,5 +1,52 @@
 # Checklist — Nigerian Monopoly
-Updated: 2026-12-01 (fair dice). [x] done · [ ] planned · [?] needs your input
+Updated: 2026-12-01 (the big overhaul). [x] done · [ ] planned · [?] needs your input
+
+## Done — 2026-12-01 round 17 (the overhaul: timeline, mobile, rules, money, banter, audio)
+Eight phases, each verified before the next. User's three calls up front: keep GO at ₦10m, card people are archetypes not real names, work in phases.
+
+### Phase 1 — view.js, the presentation layer
+[x] The "what just happened?" bug fixed at the root: the UI no longer reads the live Game for anything it displays. view.js adds snapshot(game) + a Timeline of beats — a beat owns one animation and the snapshot that becomes true when it ends, beats play one at a time in emission order, so the deal is always seen before the result
+[x] blockUntil / animHold / lastDiceAt / feedEnd collapsed into timeline.idle(); pumpAI became timeline.onIdle — the AI cannot act mid-animation
+
+### Phase 2 — a beat for every deal
+[x] Beats and keyframes for rent, buy, build/hotel, mortgage/redeem, jail, the bankruptcy cascade, the trade swap and the GO salary; every duration in one BEAT table
+[x] Persisted animation speed — Normal / Quick / Instant (×1 / ×0.5 / ×0.12) scaling the timeline and the CSS through --fx; nothing is ever skipped, only hurried; honours prefers-reduced-motion on first run
+
+### Phase 3 — mobile-first layout
+[x] viewport-fit=cover, safe-area insets, 100dvh with a 100vh fallback, touch-action and overscroll containment
+[x] Under 720px: board-first column — driver strip, full-width board, live log ticker, thumb-reach dice and actions, 4-tab bottom bar opening Areas/Log as bottom sheets (flick down or scrim to dismiss); every dialog becomes a bottom sheet; ≥44px tap targets except the board tiles
+[x] Landscape block (max-height 520px): board left, rail right, fixed control pod
+[x] Desktop three-column above 1180px untouched; verified at 390×844, 430×932, 844×390, 932×430, 768/834/1000px and 1440×900
+
+### Phase 4 — the last rules gaps
+[x] A Go To Jail card ends the turn and cancels the doubles re-roll
+[x] Bankruptcy to the bank auctions the properties — they queue, run one after another, and hold the finished turn open until the hammer falls on all of them
+[x] Mortgaged areas changing hands charge the bank's 10%, on bankruptcy transfers and both sides of a trade
+[x] Trades carry cash and Get Out of Jail Free cards, not just property (new sweetener step in the trade sheet; the AI closes value gaps with cash)
+[x] Two real bugs found doing it: proposeTrade's valuation was INVERTED (it accepted only deals that lost the receiver value — fixing it cut average game length 345→~190 turns and sudden death 15%→3%), and payJail() could bankrupt a player without ending the turn
+[x] The rules that look like gaps and are not (Free Parking pays nothing, flat income tax, building/trading while in jail, no rent on mortgaged areas, jail doubles earn no second roll, finite 32/12 supply) documented at the top of engine.js
+[x] New test/rules.mjs — 38 checks pinning all of it
+
+### Phase 5 — money.js, one anchor
+[x] money.js owns the naira definition: GO_UNITS 200, GO_NAIRA ₦10m, STEP/SCALE ₦50,000, naira(), ratioToGo(), fmt(); engine re-exports from it
+[x] Confirmed the requirement is met exactly, not approximately: at GO = ₦10m every one of the 218 amounts is a whole unit and therefore an exact ₦50,000 multiple — zero rounding drift
+[x] New test/money.mjs freezes the printed deed table — which immediately caught three rent rows that had drifted from the real title deeds (Igbogbo/Mediterranean, Ajah/North Carolina, Lekki/Pennsylvania), now corrected
+
+### Phase 6 — archetype banter on every card
+[x] All 48 Chance/CDA/CDA-classic texts rewritten as Nigerian scenes with byte-identical ids and effects — the agbero on the danfo door, gen fuel finishing, the gateman swearing under oath, the Christmas ajo maturing, aso-ebi costing more than the prize. Archetypes only, no real names
+[x] New test/cards.mjs freezes every slot, id and effect and checks the writing: every ₦ figure in a text equals a figure the card moves and vice versa, no $ amounts, no shouting, ids unique and lower-case
+[x] 73 phrase pools filled: 29 event pools + 2 card-flavour pools shared, 56 place-specific arrive/rent pools for Lagos
+
+### Phase 7 — the audio layer
+[x] 16 new cue labels for the beats this overhaul added (dice, land-go, park, jail-visit, jail-card, sell, forced-sell, mortgage, forced-mortgage, redeem, interest, bid, bid-pass, sold, nobid, bank-auction) — 172 labels in all: 30 events + 38 token cues shared, 56 arrive/rent + 48 cards for Lagos
+[x] Manifests are now generated from the labels the code really emits: `node test/manifests.mjs --write` rewrites them keeping recorded files, and the suite fails on a missing or stale label; test/content.mjs checks the text pools against the same list so text and audio cannot drift
+[x] Cue playback moved onto the beat timeline: one voice at a time (a new cue cuts the one playing) and the beat holds for the clip's length once learned, capped at 2.4s — a spoken line finishes before the next thing happens. Silent labels hold 0, so the game is unchanged until files land
+[x] audio/README.md rewritten as a per-label recording checklist (cue, moment, tick box) with format/length/loudness notes
+[x] Verified in Chromium with a probe clip: length learned (1200ms), second cue takes the channel, mute kills the hold, no errors
+
+### Phase 8 — docs and verification
+[x] README.md, PLAN.md, CHECKLIST.md updated
+[x] All suites green: cards, content, dice, manifests, money, rules, sim 360/360, timeline; out-of-repo jsdom smoke 24/24 and reveal 11/11; mobile screenshot sweep re-run
 
 ## Done — 2026-12-01 round 16 (provably fair dice)
 [x] Each die is now an independent CSPRNG draw (crypto.getRandomValues) with rejection sampling — no modulo bias, one die never influences the other; Math.random only as a no-crypto fallback
@@ -157,9 +204,10 @@ Updated: 2026-12-01 (fair dice). [x] done · [ ] planned · [?] needs your input
 [ ] True networked multiplayer — needs a stateful server (websocket or long-poll); the pool endpoint is the seed
 
 ## Needs your input
+[?] Audio: 172 labels are wired and 0 files exist — record against the checklist in audio/README.md and upload through the board room
 [?] Pass & play framing for matched online players — confirm, or green-light a real multiplayer server
 [?] AI driver personalities (timid/aggressive presets) — worth adding?
 [?] Which boards beyond Lagos, and their area names
 [?] Leaderboard display: all scores of the last 5 games vs only each game's winner
 [?] Sudden-death cap: 1200 turns (current) — confirm or set another number
-[?] Trade rules: property-for-property only (cash in trades not built yet) — confirm or extend
+[?] Trade rules: one area each way, now with cash and Get Out of Jail Free cards as sweeteners — want whole-group or multi-area offers too?

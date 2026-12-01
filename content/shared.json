@@ -1,5 +1,189 @@
 {
   "tiles": {},
   "cards": {},
-  "pools": {}
+  "pools": {
+    "event.pass-go": [
+      "Salary alert! The phone vibrates and everybody hears it.",
+      "You passed Start and collected — this one hits different.",
+      "Account credited. Now the requests will start coming in.",
+      "Another lap, another pay packet. Manage it well o."
+    ],
+    "event.go-jail": [
+      "Dem don carry you. No long talk.",
+      "One wrong turn and suddenly everybody is a witness.",
+      "You will explain yourself from inside. Do not pass Start.",
+      "The officer has heard that same story three times today."
+    ],
+    "event.jail-out": [
+      "Freedom! Walk fast before they change their mind.",
+      "You are out. Act like nothing happened.",
+      "Case closed, gate open. Next time use your indicator.",
+      "They released you with a warning and a long stare."
+    ],
+    "event.jail-stuck": [
+      "Still inside. The dice are not on your side today.",
+      "No doubles, no release. Sit down small.",
+      "You tried. The dice said try again.",
+      "The cell has become familiar. That is not a good sign."
+    ],
+    "event.tax": [
+      "Government don remember you.",
+      "Pay first, ask questions never.",
+      "They always find you when it is time to collect.",
+      "Receipt? They will send it. One day."
+    ],
+    "event.buy": [
+      "Omo, na you be landlord now!",
+      "Signed, sealed, and the documents are even genuine.",
+      "You bought it. Start practising your landlord voice.",
+      "New area, new responsibility, new levies."
+    ],
+    "event.build": [
+      "Block by block — the compound is coming up.",
+      "Builders are on site and so is the noise.",
+      "One more house. The rent is about to make sense.",
+      "The neighbours are already asking who owns it."
+    ],
+    "event.hotel": [
+      "Hotel! The whole street has changed value.",
+      "From face-me-I-face-you to a proper establishment.",
+      "This is the one that finishes people.",
+      "Hotel standing tall. Pray nobody lands there by mistake."
+    ],
+    "event.bust": [
+      "Game over for this one. Pack am.",
+      "The empire has fallen, and quietly too.",
+      "From landlord to spectator in one roll.",
+      "They came, they bought, they could not pay."
+    ],
+    "event.win": [
+      "Winner! Oluwa is involved.",
+      "The board has an owner, and it is not you — unless it is.",
+      "Congratulations. Now everybody wants to be your friend.",
+      "That is how it is done. Collect your flowers."
+    ],
+    "event.doubles": [
+      "Doubles! Roll again, big boss.",
+      "The dice like you today. Use it well.",
+      "Same face twice — somebody is favoured.",
+      "Doubles again? Let them check those dice."
+    ],
+    "event.trade-accept": [
+      "Deal sealed with a handshake and mild suspicion.",
+      "Both parties are smiling. One of them is wrong.",
+      "Agreement reached. The regret comes later.",
+      "Done deal. No going back now."
+    ],
+    "event.trade-decline": [
+      "They looked at the offer and laughed.",
+      "“Keep your area, my brother.”",
+      "Rejected, politely, and with full eye contact.",
+      "That offer insulted somebody’s intelligence."
+    ],
+    "event.auction": [
+      "Auction! Bring out your money.",
+      "The gavel is up and the greed is louder.",
+      "Everybody suddenly has interest in that area.",
+      "Bid wisely — pride is expensive here."
+    ],
+    "event.bank-auction": [
+      "The bank has repossessed it and is not sentimental about it.",
+      "Somebody’s loss is now a public offer.",
+      "Fresh on the market, still warm from the last owner.",
+      "The bank does not keep land. It sells land."
+    ],
+    "event.sold": [
+      "Sold! To the one who did not blink.",
+      "Gavel down. Somebody just overpaid with confidence.",
+      "That is how you win an area — loudly.",
+      "Bought at auction. The receipt will sting tomorrow."
+    ],
+    "event.nobid": [
+      "Nobody wanted it. Awkward.",
+      "Silence in the room. The bank keeps it.",
+      "Not one hand went up. That area has a reputation.",
+      "No bids. Even the desperate said no."
+    ],
+    "event.sell": [
+      "The house has been sold back. Half price, full shame.",
+      "Bricks today, cash tomorrow — that is the arrangement.",
+      "One house less. Nobody is talking about it.",
+      "You dismantled your own compound. Needs must."
+    ],
+    "event.forced-sell": [
+      "They are selling the roof to pay the rent. It has reached that point.",
+      "Forced sale — the builders left with the blocks.",
+      "When money finishes, the houses go first.",
+      "Half price under pressure. The bank is not negotiating."
+    ],
+    "event.mortgage": [
+      "The documents have entered the bank’s drawer.",
+      "Collect the money now, cry about it later.",
+      "That area is working for the bank today.",
+      "Mortgaged. Do not tell the family."
+    ],
+    "event.forced-mortgage": [
+      "No choice left — the papers go to the bank.",
+      "Pressure has turned a landlord into a borrower.",
+      "They mortgaged it with shaking hands.",
+      "The bank smelled desperation and opened the drawer."
+    ],
+    "event.redeem": [
+      "Documents collected. The area is fully yours again.",
+      "Debt cleared, chest out.",
+      "Redeemed — and the bank still took its cut.",
+      "Back from the bank, slightly more expensive than it left."
+    ],
+    "event.interest": [
+      "The bank’s ten percent does not forget.",
+      "Interest has entered the chat.",
+      "You borrowed, they counted. Simple business.",
+      "Nobody reads the small print until it bites."
+    ],
+    "event.jail-card": [
+      "Keep that card safe. One day it will save you.",
+      "A free pass. Guard it like your charger.",
+      "Connection secured. Use it wisely.",
+      "That card is worth more than it looks."
+    ],
+    "event.jail-visit": [
+      "Just visiting. Wave at them and keep moving.",
+      "You came to see somebody. Do not get comfortable.",
+      "Visiting hours only. Sign out before dark.",
+      "Close enough to hear the stories, far enough to leave."
+    ],
+    "event.park": [
+      "Park well, stretch your legs, enjoy the free air.",
+      "Nothing happens here, and that is the whole point.",
+      "Free space — the only place nobody is asking you for money.",
+      "Rest small. The next lap will not be kind."
+    ],
+    "event.land-go": [
+      "Landed right on Start. Full salary, no shortcut.",
+      "You arrived exactly where it all begins.",
+      "Start again — this time with money in hand.",
+      "Perfect landing. Collect and carry on."
+    ],
+    "card.chance.flavor": [
+      "Chance no dey announce itself.",
+      "Whatever is on this card, you asked for it by landing here.",
+      "Face your front and read it.",
+      "The card has spoken. Arguing is not an option.",
+      "One card, one destiny.",
+      "Shuffle all you like — it was always going to be this one."
+    ],
+    "card.cargo.flavor": [
+      "The CDA has met and reached a decision.",
+      "The association does not joke with its minutes.",
+      "Community matters. Also community levies.",
+      "Whatever the association says, the association says.",
+      "They discussed you at the meeting you missed.",
+      "The chairman has signed. That is the end of the matter."
+    ],
+    "toast.pool-empty": [
+      "Nobody is at the table right now — play solo or check again later.",
+      "The table is empty. Start one and they will come.",
+      "No drivers online. Solo it is."
+    ]
+  }
 }

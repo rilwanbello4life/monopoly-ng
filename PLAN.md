@@ -31,8 +31,13 @@ current board is Lagos. Rules follow real Monopoly exactly; names and currency c
 5. Currency is Naira. GO salary is the reference point: every property price is
    a ratio of it (0.30× to 2.00×), and no two properties share a price — even
    inside a colour group, where the real game's twins do. (corrected 2026-11-28:
-   the user asked for a GO-anchored ladder instead of exact real-game ratios)
+   the user asked for a GO-anchored ladder instead of exact real-game ratios;
+   superseded 2026-11-28 by the standard table, and settled 2026-12-01 — see
+   phase 5: GO = ₦10m = 200 units makes every printed amount an exact ratio of
+   the salary with no rounding at all, so both readings hold at once)
 6. Amounts are rounded to the nearest 50,000 and displayed like ₦10.23m.
+   (2026-12-01: nothing actually needs rounding — `money.js` owns the anchor
+   and `test/money.mjs` proves all 218 amounts land on the ₦50,000 step.)
 7. Leaderboard, per board and per match size (2/3/4 drivers): best of the last
    5 games, each user's highest ever total asset amount, total games played,
    lifetime asset accumulations.
@@ -451,8 +456,123 @@ a build step against the "plain files" decision. What landed:
   over 300k rolls — per-face uniformity, doubles ≈ 1/6, mean 3.5, zero
   correlation between the dice. All green; sim and content suites clean.
 
+## The 2026-12-01 overhaul (animation timeline, mobile, rules, money, banter, audio)
+The user asked for one big round: animation everywhere with **the animation
+finishing before the transaction appears**, every Monopoly rule covered, a
+properly mobile-optimised layout modelled on the good Monopoly phone apps,
+money as a **ratio of the GO salary rounded to ₦50,000**, Nigerian slang and
+meme banter on the cards with **identical effects**, and audio hooks for the
+clips they plan to record. Three decisions they made up front: keep GO at
+**₦10m**, use **archetypes not real people** on the cards (agbero, Mama Put,
+the Lekki landlord, the gateman — no likeness risk, no stale memes), and work
+in **phases with a check-in after each**. Eight phases landed:
+
+### Phase 1 — view.js, the presentation layer
+The root cause of "what just happened?" was structural: engine.js mutates and
+emits synchronously inside one call stack, so a roll finished dice → move →
+rent → state before a pixel moved. Rendering from the live Game showed the
+result and never the deal. Now the UI never reads the live Game for anything
+it displays — it reads a **snapshot**, and snapshots are applied by a
+**Timeline of beats**. A beat owns one animation plus the snapshot that
+becomes true when that animation ends; beats play strictly one at a time in
+emission order. The four ad-hoc gates (`blockUntil`, `animHold`, `lastDiceAt`,
+`feedEnd`) collapsed into `timeline.idle()`, and `pumpAI` became
+`timeline.onIdle` — the AI literally cannot act mid-animation any more.
+
+### Phase 2 — a beat for every deal, and a speed knob
+Beats and keyframes for rent, buy, build/hotel, mortgage/redeem, jail,
+the bankruptcy cascade, the trade swap and the GO salary. Durations live in
+one `BEAT` table in view.js. A persisted **animation speed** control
+(Normal / Quick / Instant = ×1 / ×0.5 / ×0.12) scales both the timeline and
+the CSS through the `--fx` custom property: one knob hurries the whole game
+and **nothing is ever skipped**. Respects `prefers-reduced-motion` on first
+run.
+
+### Phase 3 — mobile-first layout
+Modelled on how the good Monopoly phone apps lay out: the board owns the
+screen, everything else is a sheet. `viewport-fit=cover`, safe-area insets,
+`100dvh` with a `100vh` fallback. Under 720px the three-column desktop grid
+becomes a column: a scrolling **driver strip**, the full-width board, a live
+**log ticker** filling the slack, the dice and actions in thumb reach, and a
+four-tab bottom bar opening **Areas** and **Log** as bottom sheets (flick down
+or tap the scrim to dismiss). Every dialog becomes a bottom sheet. Tap targets
+are ≥44px everywhere except the board tiles themselves, which are the board.
+A separate landscape block (`max-height: 520px`) puts the board left and a
+rail right. Desktop above 1180px is untouched. Verified at 390×844, 430×932,
+844×390, 932×430, 768/834/1000px tablets and 1440×900.
+
+### Phase 4 — the last rules gaps
+- A **Go To Jail card ends the turn** and cancels any doubles re-roll.
+- **Bankruptcy to the bank auctions the properties** instead of parking them:
+  they queue, the auctions run one after another, and the turn counter holds
+  open until the hammer has fallen on all of them.
+- **Mortgaged areas changing hands charge the bank's 10%** — on bankruptcy
+  transfers and on both sides of a trade.
+- **Trades carry cash and Get Out of Jail Free cards**, not just property.
+Two real bugs surfaced doing it: `proposeTrade` had its valuation **inverted**
+(it accepted only deals that lost the receiver value, and the decline message
+said the opposite — fixing it cut average game length from 345 turns to ~190
+and sudden death from 15% to 3%), and `payJail()` could bankrupt a player
+without ending the turn. The rules that *look* like gaps and are not — Free
+Parking pays nothing, income tax is the flat printed amount, you may build and
+trade while in jail, mortgaged areas collect no rent, jail doubles earn no
+second roll, the 32 houses and 12 hotels are finite — are now documented at
+the top of engine.js so nobody "fixes" them. `test/rules.mjs` pins all of it
+in 38 checks.
+
+### Phase 5 — money.js, one anchor
+The requirement was "every amount a ratio of the GO salary, rounded to the
+nearest ₦50,000". At **GO = ₦10m** that is already exact: 200 units × ₦50,000,
+so every one of the 218 amounts in the game is a whole number of units and
+therefore an exact ₦50,000 multiple, with **zero rounding drift**. `money.js`
+is now the single place that says so (`GO_UNITS`, `GO_NAIRA`, `STEP`, `SCALE`,
+`naira()`, `ratioToGo()`, `fmt()`); engine.js re-exports from it. `test/money.mjs`
+freezes the printed deed table and proves the step and the ratios — and
+immediately caught three rent rows in `boards/lagos.js` that had drifted from
+the real title deeds (Igbogbo/Mediterranean, Ajah/North Carolina,
+Lekki/Pennsylvania), now corrected against the Hasbro table.
+
+### Phase 6 — archetype banter on every card
+All 48 card texts rewritten as Nigerian scenes with **byte-identical ids and
+effects** — the agbero hanging off the danfo door, gen fuel finishing, the
+gateman swearing under oath, the Christmas ajo maturing, aso-ebi costing more
+than the prize. Archetypes only, no real names. `test/cards.mjs` freezes every
+slot, id and effect and checks the writing: every ₦ figure in a text equals a
+figure the card actually moves and vice versa, no `$` amounts, no shouting.
+The phrase pools grew to 73: 29 generic `event.<label>` pools plus the two
+card-flavour pools in the shared tier, and 56 arrive/rent pools in the Lagos
+tier — place-specific, so Oke-Afa jokes about rain and Banana Island about the
+gate.
+
+### Phase 7 — the audio layer
+Every moment the game can narrate now emits a label, including the 16 added by
+this overhaul (`dice`, `land-go`, `park`, `jail-visit`, `jail-card`, `sell`,
+`forced-sell`, `mortgage`, `forced-mortgage`, `redeem`, `interest`, `bid`,
+`bid-pass`, `sold`, `nobid`, `bank-auction`). **172 labels** in all: 30 events
++ 38 token cues in the shared tier, 56 arrive/rent + 48 cards in the Lagos
+tier. The manifests are generated from the labels the code really emits
+(`node test/manifests.mjs --write`) and checked by the suite, so a moment can
+never be silently unrecordable and a recorded file can never go stale.
+Playback moved onto the beat timeline: **one voice at a time** (a new cue cuts
+the one still playing) and the beat **holds for the clip's length** once
+audio.js has learned it, capped at 2.4s — so a spoken line finishes before the
+next thing happens. With no files recorded the hold is 0 and the game runs
+exactly as before. `audio/README.md` is now a per-label recording checklist
+with the cue, the moment and a tick box for each. Verified in Chromium with a
+probe clip: the length is learned, a second cue takes the channel, mute kills
+the hold.
+
+### Phase 8 — docs and the verification sweep
+README, PLAN and CHECKLIST updated; every suite green (`cards`, `content`,
+`dice`, `manifests`, `money`, `rules`, `sim` 360/360, `timeline`) plus the
+out-of-repo jsdom smoke and reveal suites and the mobile screenshot sweep.
+
 ## Needs your input (updated)
+- **Audio is wired but silent** — 172 labels, 0 files. The checklist in
+  `audio/README.md` is ready to record against; upload through the board room.
 - Pass & play replaced fake online for matched players — confirm this framing,
   or green-light a real websocket server for true multiplayer.
 - AI personality is one size (aggressive buyer/builder). Want timid/aggressive
   driver presets to pick from?
+- Cash and jail cards now ride in trades (the old "needs your input" item
+  below is answered); whole-group and multi-area offers are still not built.

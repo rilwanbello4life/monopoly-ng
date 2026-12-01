@@ -70,7 +70,10 @@ export function aiStep(game) {
 }
 
 /* Find a property that finishes one of my groups, and sweeten with something
-   the owner would accept (the engine applies the same value test as for humans). */
+   the owner would accept (the engine applies the same value test as for
+   humans). Where the areas alone do not balance, the gap is closed with
+   cash — never dipping past the reserve, and never bidding against itself:
+   the shortfall is worked out first and the offer made once. */
 function tryTrade(g) {
   const pi = g.cur, me = g.P;
   const wants = [];
@@ -90,7 +93,10 @@ function tryTrade(g) {
     });
     const offer = completesJ || mine.sort((a, b) => g.priceOf(b.b) - g.priceOf(a.b))[0];
     if (!offer || offer.i === y) continue;
-    const res = g.proposeTrade(pi, j, offer.i, y);
+    const gap = Math.ceil(g.tradeValue(j, y) - g.tradeValue(j, offer.i));
+    const cash = Math.max(0, gap);
+    if (cash > me.money - BUFFER) continue; // the reserve is not for sweetening
+    const res = g.proposeTrade(pi, j, offer.i, y, cash ? { cash } : null);
     if (res.ok) return true;
   }
   return false;

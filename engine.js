@@ -2,21 +2,36 @@
    to events (log, dice, card, move, state, over). Boards are pure data modules.
 
    Money is kept in units where GO salary = 200 units = ₦10m; 1 unit = SCALE = ₦50,000.
-   Multiply by SCALE only when displaying. */
+   Multiply by SCALE only when displaying.
 
-export const SCALE = 50000;
-export const GO_SALARY = 200;   // units
+   RULES THAT LOOK LIKE GAPS AND ARE NOT. These follow the published Monopoly
+   rules rather than the house rules most people grew up with:
+     • Free Parking pays nothing. There is no pot: fines and taxes go to the
+       bank and stay there. The tile is a rest stop, and that is all.
+     • Income tax is the flat amount printed on the tile. The "10% of
+       everything you own" option is a variant, and taking it would make the
+       naira figures stop being clean multiples of the Start salary.
+     • You may build, sell, mortgage and trade while in jail. Jail stops your
+       piece, not your business.
+     • Rent is not collected on a mortgaged area, and doubling the base rent
+       for a complete colour group only applies while every area in it is
+       unmortgaged and undeveloped.
+     • Doubles rolled to get OUT of jail move you but earn no second roll,
+       and do not count toward the three-doubles trip back in.
+     • The bank's 32 houses and 12 hotels are finite. When they run out,
+       building waits, and a hotel only breaks back down into houses if the
+       bank has four houses to hand over. */
+
+/* the naira itself lives in money.js — the anchor, the ₦50,000 step and the
+   formatter. Re-exported here so nothing that already imports the engine has
+   to learn a second module. */
+import { SCALE, GO_UNITS, fmt } from './money.js';
+export { SCALE, fmt };
+export const GO_SALARY = GO_UNITS; // units collected at Start = ₦10m
 export const JAIL_TILE = 10;
 export const JAIL_PAY = 50;     // units = ₦2.5m
 export const START_CASH = 1500; // units = ₦75m
 export const HOUSE_MAX = 5;     // 1-4 houses, 5 = hotel
-
-export function fmt(naira) {
-  const s = naira < 0 ? '-' : '';
-  const v = Math.abs(naira);
-  if (v >= 1e6) return s + '₦' + +(v / 1e6).toFixed(2) + 'm';
-  return s + '₦' + Math.round(v / 1e3) + 'k';
-}
 
 function shuffle(a) {
   for (let i = a.length - 1; i > 0; i--) {
@@ -68,6 +83,8 @@ export class Game {
     this.board = board.map(t => ({ ...t, o: null, h: 0, mortgaged: false }));
     assignLabels(this.board); // standardized audio/content keys: property-pink-1, hub-2, tile-go…
     this.auction = null;      // live auction after a declined property, or null
+    this.bankQueue = [];      // areas a bankruptcy left the bank, waiting to be auctioned
+    this.endAfterAuctions = false; // those auctions are holding a finished turn open
     this.pendingCard = null;  // drawn card awaiting the player's acknowledgement
     this.chance = shuffle(chance.slice());
     this.chest = shuffle(chest.slice());
@@ -118,6 +135,26 @@ export class Game {
   ownedCount(o, type) { return this.board.filter(b => b.t === type && b.o === o).length; }
   groupComplete(b, o) { return this.groupOf(b).every(q => q.o === o); }
   groupUnmortgaged(b, o) { return this.groupOf(b).every(q => q.o === o && !q.mortgaged); }
+  /* 10% of what the bank lent on an area. It is charged twice over an area's
+     mortgaged life: once if it changes hands while still mortgaged, and
+     again when its owner lifts the mortgage. Rounded to a whole unit so
+     every figure on screen stays an exact ₦50,000 step. */
+  interestOn(b) { return Math.round(this.mortgageValue(b) * 0.1); }
+
+  /* A mortgaged area carries its debt to whoever receives it — in a trade or
+     out of a bankruptcy — and the 10% falls due there and then. */
+  payMortgageInterest(i, pi) {
+    if (pi == null) return;
+    const b = this.board[i];
+    if (!b.mortgaged) return;
+    const fee = this.interestOn(b);
+    if (fee <= 0) return;
+    const p = this.players[pi];
+    this.sfx('interest');
+    this.transfer(pi, null, fee, null, i);
+    this.act('interest', pi, `owes ${fmt(fee * SCALE)} interest on ${b.n}`, i);
+    this.charge(p, fee, null, `${p.name} pays the bank ${fmt(fee * SCALE)} interest on the mortgage at ${b.n}.`);
+  }
 
   rentFor(i) {
     const b = this.board[i], o = b.o;
@@ -146,19 +183,23 @@ export class Game {
     this.sfx('pass-go');
   }
 
+  /* The move event comes FIRST and the salary after it: the UI plays events
+     in the order they arrive, so a salary emitted before the move would
+     glow Start and pay out before the piece had taken a step. */
   advance(n) {
     const p = this.P, from = p.pos;
     p.pos = ((from + n) % 40 + 40) % 40;
-    if (n > 0 && from + n >= 40) this.salary();
     this.emit('move', { pi: this.cur, to: p.pos });
+    if (n > 0 && from + n >= 40) this.salary();
     this.land();
   }
 
   advanceTo(i) { // forward card move; collects salary when passing Start
     const p = this.P;
-    if (i < p.pos) this.salary();
+    const passed = i < p.pos;
     p.pos = i;
     this.emit('move', { pi: this.cur, to: i });
+    if (passed) this.salary();
     this.land();
   }
 
@@ -189,7 +230,11 @@ export class Game {
     const p = this.P;
     if (this.phase !== 'roll' || !p.inJail) return;
     this.charge(p, JAIL_PAY, null, `${p.name} pays ${fmt(JAIL_PAY * SCALE)} and walks out.`);
-    if (!p.dead) { p.inJail = false; p.jailTries = 0; this.transfer(this.cur, null, JAIL_PAY, null, JAIL_TILE); this.act('free', this.cur, `pays the way out of ${this.jailName}`, JAIL_TILE); this.sfx('jail-out'); }
+    if (p.dead) { this.extraRoll = false; this.endTurn(); return; } // broke by the fine
+    p.inJail = false; p.jailTries = 0;
+    this.transfer(this.cur, null, JAIL_PAY, null, JAIL_TILE);
+    this.act('free', this.cur, `pays the way out of ${this.jailName}`, JAIL_TILE);
+    this.sfx('jail-out');
     this.emit('state');
   }
 
@@ -198,7 +243,7 @@ export class Game {
     const p = this.P, b = this.board[p.pos];
     this.dblRent = this.pendingDbl || false; this.pendingDbl = false;
     const tenX = this.pendingTenX && b.t === 'util'; this.pendingTenX = false;
-    if (b.t === 'go') this.log(`${p.name} lands on Start.`);
+    if (b.t === 'go') { this.log(`${p.name} lands on Start.`); this.sfx('land-go'); }
     else if (b.t === 'tax') {
       this.sfx('tax');
       this.act('tax', this.cur, `pays ${fmt(b.p * SCALE)} to ${b.n}`, p.pos);
@@ -208,7 +253,7 @@ export class Game {
     else if (b.t === 'chance') this.drawCard(this.chance);
     else if (b.t === 'chest') this.drawCard(this.chest);
     else if (b.t === 'tojail') this.goJail();
-    else if (b.t === 'jail' || b.t === 'park') this.log(`${p.name} rests at ${b.n}.`);
+    else if (b.t === 'jail' || b.t === 'park') { this.log(`${p.name} rests at ${b.n}.`); this.sfx(b.t === 'jail' ? 'jail-visit' : 'park'); }
     else if (b.o == null) { this.log(`${b.n} is unowned — you may buy it.`); this.sfx(b.label + '-arrive'); }
     else if (b.o !== this.cur) {
       let r = tenX ? 10 * this.lastRoll : this.rentFor(p.pos);
@@ -241,8 +286,15 @@ export class Game {
     const { c } = this.pendingCard;
     this.pendingCard = null;
     this.phase = 'act';
+    const p = this.P, wasJailed = p.inJail;
     this.applyCard(c.a); // may move (another land, maybe another card) or jail/end the turn
     this.emit('state');
+    /* "Go to jail" ends the turn wherever it comes from, and cancels the
+       second roll that doubles would otherwise have earned — so does going
+       broke to the card. A card that landed you on another card holds the
+       turn open instead, until that one is acknowledged too. */
+    if (this.pendingCard || this.winner != null) return;
+    if ((p.inJail && !wasJailed) || p.dead) { this.extraRoll = false; this.endTurn(); }
   }
 
   applyCard(a) {
@@ -257,6 +309,7 @@ export class Game {
         if (p.inJail) this.freeJail();
         else {
           p.jailCards++;
+          this.sfx('jail-card');
           this.act('jailcard', this.cur, 'keeps a Get Out of Jail Free card', JAIL_TILE);
           this.log(`${p.name} keeps a Get Out of Jail Free card until needed.`, 'gain');
         }
@@ -360,18 +413,22 @@ export class Game {
         const { b, i } = sel;
         if (b.h === 5) { this.hotels++; this.houses -= 4; } else this.houses++;
         b.h--; p.money += this.houseCost(b) / 2;
+        this.sfx('forced-sell');
         this.transfer(null, p, this.houseCost(b) / 2, i);
         this.act('sell', pi, `must sell a house at ${b.n}`, i);
         this.log(`${p.name} sells a house at ${b.n} for ${fmt(this.houseCost(b) / 2 * SCALE)}.`, 'loss');
+        this.emit('state'); // each forced sale lands on screen before the next
         continue;
       }
       const unmortgaged = this.board.filter(b => this.canMortgageAt(this.board.indexOf(b), pi));
       if (!unmortgaged.length) break;
       const b = unmortgaged.sort((x, y) => x.p - y.p)[0];
       b.mortgaged = true; p.money += this.mortgageValue(b);
+      this.sfx('forced-mortgage');
       this.transfer(null, p, this.mortgageValue(b), this.board.indexOf(b));
       this.act('mortgage', pi, `must mortgage ${b.n}`, this.board.indexOf(b));
       this.log(`${p.name} mortgages ${b.n} for ${fmt(this.mortgageValue(b) * SCALE)}.`, 'loss');
+      this.emit('state');
     }
   }
 
@@ -379,21 +436,31 @@ export class Game {
     if (p.dead) return;
     p.dead = true;
     const pi = this.players.indexOf(p);
-    const taken = []; // areas changing hands — the UI pulses each one
+    const taken = [];  // areas passing to a creditor — the UI pulses each one
+    const toBank = []; // areas the bank must put back under the hammer
     this.board.forEach((b, i) => {
       if (b.o !== pi) return;
       if (b.h === 5) this.hotels++; else if (b.h > 0) this.houses += b.h; // buildings back to the bank
       b.h = 0;
       if (creditor != null) { b.o = creditor; taken.push(i); }
-      else { b.o = null; b.mortgaged = false; }
+      else { b.o = null; b.mortgaged = false; toBank.push(i); }
     });
+    /* the whole estate goes, cash and jail cards included */
+    if (creditor != null) { this.players[creditor].money += Math.max(0, p.money); this.players[creditor].jailCards += p.jailCards; }
+    p.money = 0; p.jailCards = 0;
     this.sfx('bust');
     this.act('bust', pi, creditor != null
       ? `is bankrupt — ${this.players[creditor].name} takes the areas`
-      : 'is bankrupt — the bank takes the areas', null, null, taken);
-    this.log(`${p.name} is bankrupt — ${creditor != null ? this.players[creditor].name + ' takes the areas.' : 'the bank takes the areas.'}`, 'bad');
+      : 'is bankrupt — the bank puts the areas back under the hammer', null, null, taken);
+    this.log(`${p.name} is bankrupt — ${creditor != null ? this.players[creditor].name + ' takes the areas.' : 'the bank auctions the areas.'}`, 'bad');
     const alive = this.players.filter(q => !q.dead);
-    if (alive.length <= 1) this.finish(alive[0] ? this.players.indexOf(alive[0]) : null, 'bankruptcy');
+    if (alive.length <= 1) { this.finish(alive[0] ? this.players.indexOf(alive[0]) : null, 'bankruptcy'); return; }
+    /* the mortgages come with the paper: the creditor owes the bank its 10%
+       on every mortgaged area it has just inherited */
+    if (creditor != null) taken.forEach(i => this.payMortgageInterest(i, creditor));
+    /* the bank never keeps what it takes — every area goes to auction before
+       play moves on (real rule). endTurn() runs them, one at a time. */
+    if (toBank.length) { this.bankQueue.push(...toBank); this.extraRoll = false; }
   }
 
   /* ---------- turn actions ---------- */
@@ -407,11 +474,13 @@ export class Game {
     const b = this.board[this.P.pos], c = this.priceOf(b);
     if (this.P.money < c) { this.log(`${this.P.name} cannot afford ${b.n}.`, 'bad'); return; }
     b.o = this.cur; this.P.money -= c;
-    this.emit('flash', this.P.pos);
+    /* money first, celebration last: the coin crosses the board, then the
+       tile bursts, and only then does the state commit show the new owner */
     this.transfer(this.cur, null, c, null, this.P.pos);
     this.act('buy', this.cur, `buys ${b.n} · ${fmt(c * SCALE)}`, this.P.pos);
     this.sfx('buy');
     this.log(`${this.P.name} buys ${b.n} for ${fmt(c * SCALE)}.`, 'gain');
+    this.emit('flash', this.P.pos);
     this.emit('state');
   }
 
@@ -433,6 +502,25 @@ export class Game {
     this.log(`${this.P.name} passes on ${b.n} — it goes to auction.`, 'info');
     this.emit('state');
   }
+  /* The bank does not keep what a bankruptcy hands it. Each area goes back
+     under the hammer, one at a time, before the next driver rolls — bidding
+     opens with whoever is still standing nearest the turn. */
+  startBankAuction() {
+    const live = this.players.map((q, i) => i).filter(i => !this.players[i].dead);
+    if (!this.bankQueue.length || !live.length || this.winner != null) { this.bankQueue.length = 0; return false; }
+    const tile = this.bankQueue.shift(), b = this.board[tile];
+    const start = Math.max(0, live.indexOf(this.cur));
+    this.auction = {
+      tile, high: 0, highBy: null, passed: new Set(), fromBank: true,
+      order: [...live.slice(start), ...live.slice(0, start)], idx: 0,
+    };
+    this.phase = 'auction';
+    this.act('auction', null, `${b.n} goes back under the hammer`, tile);
+    this.sfx('bank-auction');
+    this.log(`${b.n} returns to auction — the bank keeps nothing.`, 'info');
+    this.emit('state');
+    return true;
+  }
   auctionBidder() { return this.auction ? this.auction.order[this.auction.idx] : null; }
   minBid() {
     const price = this.priceOf(this.board[this.auction.tile]);
@@ -445,12 +533,14 @@ export class Game {
     const pi = this.auctionBidder(), bid = this.minBid();
     if (this.players[pi].money < bid) { this.auctionPass(); return; }
     au.high = bid; au.highBy = pi;
+    this.sfx('bid');
     this.act('bid', pi, `bids ${fmt(bid * SCALE)} for ${this.board[au.tile].n}`, au.tile);
     this.log(`${this.players[pi].name} bids ${fmt(bid * SCALE)} for ${this.board[au.tile].n}.`, 'info');
     this.auctionNext();
   }
   auctionPass() {
     const au = this.auction; if (!au) return;
+    this.sfx('bid-pass');
     this.act('pass', this.auctionBidder(), `passes on ${this.board[au.tile].n}`, au.tile);
     au.passed.add(this.auctionBidder());
     this.auctionNext();
@@ -469,16 +559,21 @@ export class Game {
     if (au.highBy != null) {
       b.o = au.highBy;
       this.players[au.highBy].money -= au.high;
-      this.emit('flash', au.tile);
       this.transfer(au.highBy, null, au.high, null, au.tile);
       this.act('sold', au.highBy, `wins ${b.n} at auction · ${fmt(au.high * SCALE)}`, au.tile);
-      this.sfx('buy');
+      this.sfx('sold');
       this.log(`${this.players[au.highBy].name} wins ${b.n} at auction for ${fmt(au.high * SCALE)}.`, 'gain');
+      this.emit('flash', au.tile);
     } else {
+      this.sfx('nobid');
       this.act('nobid', null, `No bids for ${b.n} — it stays with the bank`);
       this.log(`No bids on ${b.n} — it stays with the bank.`, 'info');
     }
     this.emit('state');
+    /* a bankruptcy can leave a whole estate for the bank to sell; the queue
+       runs to the end before the turn that triggered it is allowed to close */
+    if (this.bankQueue.length && this.startBankAuction()) return;
+    if (this.endAfterAuctions) { this.endAfterAuctions = false; this.endTurn(); }
   }
 
   canBuildAt(i) {
@@ -515,6 +610,7 @@ export class Game {
     const b = this.board[i];
     if (b.h === 5) { this.hotels++; this.houses -= 4; } else this.houses++;
     b.h--; this.P.money += this.houseCost(b) / 2;
+    this.sfx('sell');
     this.transfer(null, this.cur, this.houseCost(b) / 2, i);
     this.act('sell', this.cur, `sells a house at ${b.n}`, i);
     this.log(`A house comes back from ${b.n} for ${fmt(this.houseCost(b) / 2 * SCALE)}.`);
@@ -529,6 +625,7 @@ export class Game {
     if (!this.canMortgageAt(i)) return;
     const b = this.board[i];
     b.mortgaged = true; this.P.money += this.mortgageValue(b);
+    this.sfx('mortgage');
     this.transfer(null, this.cur, this.mortgageValue(b), i);
     this.act('mortgage', this.cur, `mortgages ${b.n} · ${fmt(this.mortgageValue(b) * SCALE)}`, i);
     this.log(`${this.P.name} mortgages ${b.n} for ${fmt(this.mortgageValue(b) * SCALE)}.`, 'loss');
@@ -536,12 +633,13 @@ export class Game {
   }
   canUnmortgageAt(i) {
     const b = this.board[i];
-    return b.o === this.cur && b.mortgaged && this.P.money >= this.mortgageValue(b) * 1.1;
+    return b.o === this.cur && b.mortgaged && this.P.money >= this.mortgageValue(b) + this.interestOn(b);
   }
   unmortgage(i) {
     if (!this.canUnmortgageAt(i)) return;
-    const b = this.board[i], c = this.mortgageValue(b) * 1.1;
+    const b = this.board[i], c = this.mortgageValue(b) + this.interestOn(b);
     this.P.money -= c; b.mortgaged = false;
+    this.sfx('redeem');
     this.transfer(this.cur, null, c, null, i);
     this.act('redeem', this.cur, `redeems ${b.n}`, i);
     this.log(`${this.P.name} redeems ${b.n} for ${fmt(c * SCALE)}.`);
@@ -549,33 +647,63 @@ export class Game {
   }
 
   /* ---------- trading ----------
-     Driver i offers property x (theirs) for driver j's property y.
-     j accepts when what it receives is worth at least what it gives up,
-     counting group completion. Houses on traded areas go back to the bank
-     at half price to their builder. */
+     Driver i offers property x (theirs) for driver j's property y, and may
+     sweeten the deal: `cash` above zero is money i adds to the offer, below
+     zero is money i asks back; `cards` moves Get Out of Jail Free cards the
+     same way. j accepts when what it receives is worth at least what it
+     gives up, in j's own terms — group completion makes an area worth half
+     again as much to whoever it completes for. Houses on traded areas go
+     back to the bank at half price to their builder, and a mortgaged area
+     carries its 10% interest to whoever takes it on. */
   tradeValue(i, propIdx) {
     const b = this.board[propIdx];
     let v = this.priceOf(b);
     if (b.t === 'p' && this.groupOf(b).filter(q => q.o === i).length === this.groupOf(b).length - 1) v *= 1.5;
+    if (b.mortgaged) v -= this.mortgageValue(b) + this.interestOn(b); // it comes with a debt
     return v;
   }
-  proposeTrade(i, j, x, y) {
+  cardValue() { return JAIL_PAY; } // a kept jail card is worth the fine it saves
+
+  proposeTrade(i, j, x, y, sweeten = null) {
     const A = this.board[x], B = this.board[y];
-    if (A.o !== i || B.o !== j || this.players[j].dead) return { ok: false, why: 'That trade is not possible.' };
-    const gives = this.tradeValue(j, x), gets = this.tradeValue(j, y);
+    const PI = this.players[i], PJ = this.players[j];
+    const cash = Math.round((sweeten && sweeten.cash) || 0);
+    const cards = Math.round((sweeten && sweeten.cards) || 0);
+    if (A.o !== i || B.o !== j || PI.dead || PJ.dead) return { ok: false, why: 'That trade is not possible.' };
+    if (cash > 0 && PI.money < cash) return { ok: false, why: `${PI.name} does not have ${fmt(cash * SCALE)} to add.` };
+    if (cash < 0 && PJ.money < -cash) return { ok: false, why: `${PJ.name} does not have ${fmt(-cash * SCALE)} to add.` };
+    if (cards > 0 && PI.jailCards < cards) return { ok: false, why: 'You have no Get Out of Jail Free card to give.' };
+    if (cards < 0 && PJ.jailCards < -cards) return { ok: false, why: `${PJ.name} has no Get Out of Jail Free card to give.` };
+    /* j weighs what lands on its side of the table against what leaves it */
+    const gets = this.tradeValue(j, x) + cash + cards * this.cardValue();
+    const gives = this.tradeValue(j, y);
     if (gets < gives) {
       /* the offer and its refusal are a visible step, not a silent one */
-      this.act('offer', i, `offers ${A.n} for ${B.n} — ${this.players[j].name} declines`, x, y);
+      this.act('offer', i, `offers ${A.n} for ${B.n} — ${PJ.name} declines`, x, y);
       this.sfx('trade-decline');
-      return { ok: false, why: `${this.players[j].name} declines: ${B.n} is worth more to them than ${A.n}.` };
+      return { ok: false, why: `${PJ.name} declines: ${B.n} is worth more to them than what you are offering.` };
     }
-    if (A.h) { this.players[i].money += this.houseCost(A) / 2; if (A.h === 5) this.hotels++; else this.houses += A.h; A.h = 0; }
-    if (B.h) { this.players[j].money += this.houseCost(B) / 2; if (B.h === 5) this.hotels++; else this.houses += B.h; B.h = 0; }
+    if (A.h) { PI.money += this.houseCost(A) / 2; if (A.h === 5) this.hotels++; else this.houses += A.h; A.h = 0; }
+    if (B.h) { PJ.money += this.houseCost(B) / 2; if (B.h === 5) this.hotels++; else this.houses += B.h; B.h = 0; }
+    if (cash) {
+      PI.money -= cash; PJ.money += cash;
+      this.transfer(cash > 0 ? i : j, cash > 0 ? j : i, Math.abs(cash));
+    }
+    if (cards) { PI.jailCards -= cards; PJ.jailCards += cards; }
     A.o = j; B.o = i;
     this.tradedThisTurn = true;
-    this.act('trade', i, `trades ${A.n} for ${B.n}`, x, y);
+    const extra = [
+      cash > 0 ? `and ${fmt(cash * SCALE)}` : cash < 0 ? `and takes ${fmt(-cash * SCALE)} back` : '',
+      cards > 0 ? 'and a jail card' : cards < 0 ? 'and takes a jail card' : '',
+    ].filter(Boolean).join(' ');
+    this.act('trade', i, `trades ${A.n}${extra ? ' ' + extra : ''} for ${B.n}`, x, y);
     this.sfx('trade-accept');
-    this.log(`${this.players[i].name} trades ${A.n} for ${B.n}. ${this.players[j].name} agrees.`, 'gain');
+    this.log(`${PI.name} trades ${A.n}${extra ? ' ' + extra : ''} for ${B.n}. ${PJ.name} agrees.`, 'gain');
+    this.emit('state');
+    /* the debt follows the paper: each side settles the bank's 10% on any
+       mortgaged area it has just taken on */
+    this.payMortgageInterest(x, j);
+    this.payMortgageInterest(y, i);
     this.emit('state');
     return { ok: true };
   }
@@ -590,6 +718,7 @@ export class Game {
     const d1 = rollDie(), d2 = rollDie(); // two independent draws — see rollDie
     const s = d1 + d2;
     this.lastRoll = s;
+    this.sfx('dice');
     this.emit('dice', { d1, d2 });
     this.log(`${p.name} rolls ${d1} + ${d2} = ${s}.`);
 
@@ -642,6 +771,10 @@ export class Game {
   endTurn() {
     if (this.winner != null) return;
     if (this.extraRoll) return; // doubles: you must roll again
+    /* anything a bankruptcy left the bank is sold first; the last auction
+       calls endTurn() again and the turn closes then */
+    if (this.bankQueue.length) { this.endAfterAuctions = true; if (this.startBankAuction()) return; }
+    this.endAfterAuctions = false;
     this.turns++;
     if (this.turns >= this.suddenDeath) {
       let best = 0;
@@ -668,6 +801,8 @@ export class Game {
     if (this.winner != null) return;
     this.winner = pi;
     this.phase = 'over';
+    this.auction = null;
+    this.bankQueue.length = 0; this.endAfterAuctions = false;
     if (pi != null) this.sfx('win');
     if (pi != null) this.log(`${this.players[pi].name} owns the board (${how}). Game over.`, 'gain');
     else this.log(`The board ends with no owner (${how}).`, 'bad');
