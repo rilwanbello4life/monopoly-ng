@@ -181,7 +181,10 @@ price, 85% when it completes a group). **You bid in your own auction too** —
 pass on a dear area, then win it back cheap if the others are short of cash
 (the panel nudges you when it's your call). No bids and the bank keeps it.
 Nothing asks you before the piece has actually landed — prompts and cards wait
-for the glide to finish, and clicking the dice mid-walk does nothing. Against
+for the glide to finish, and clicking the dice mid-walk does nothing. **No cue
+runs ahead of the walk either**: the Start salary glow, the rent shake, their
+banners and sounds all wait for the piece to arrive, so money is never seen to
+be given or taken before the piece reaches the tile it belongs to. Against
 the computer the same gate holds: **a driver takes exactly one action per
 animation** — dice settle, piece walks, banner plays, coin lands — only then
 the next buy, build or bid. You can follow every step as it happens.
@@ -194,7 +197,11 @@ skins** — clay, gold, adinkra, jade, onyx, cowrie — each with its own body
 colour, surface texture (speckle, sheen or stamp) and edge roundness, previewed
 on the picker. A roll tumbles them through two extra
 turns and settles with the thrown value facing you, with a throw-and-bounce;
-tap them or press Enter. The board centre
+tap them or press Enter. **The throws are genuinely fair**: each die is drawn
+separately from the platform CSPRNG (`crypto.getRandomValues`) with rejection
+sampling, so no face is favored and one die never influences the other —
+`test/dice.mjs` proves uniformity, the 1-in-6 doubles rate and zero
+correlation between the dice. The board centre
 carries the city wordmark and engraved rings on felt. Click any area and a
 real property card opens: colour header, rent ladder line by line, house cost,
 group note — plus the area's **photo** if you uploaded one in the board room
@@ -275,6 +282,7 @@ speed-up rules lean on too — in simulation only ~12% of games need the cap.
     images/states/<id>.json     which photo belongs to which tile label
     test/sim.mjs        headless: node test/sim.mjs — runs full games, checks rules
     test/content.mjs    headless: tier precedence, keying, pools, paths
+    test/dice.mjs       headless: dice fairness — per-die uniformity, independence
 
 The engine talks to the UI through events (`log`, `dice`, `card`, `move`,
 `state`, `over`), so the rules run headless in node and the UI never touches

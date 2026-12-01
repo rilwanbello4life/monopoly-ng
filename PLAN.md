@@ -427,6 +427,30 @@ a build step against the "plain files" decision. What landed:
 - Verified: sim adds supply-conservation invariants (bank+board = 32/12 at
   every game end) — 360/360 games clean across both CDA editions.
 
+## The 2026-12-01 round (no cue ahead of the walk)
+- User spotted it: the GO salary was given before the piece reached Start.
+  Root cause: the engine emits salary/tax/rent cues synchronously BEFORE the
+  move event sets blockUntil — only the coin waited (via its tick-0 read);
+  the glow, shake, banner and sound played at the roll.
+- Fixed in the UI, not the engine: an onArrive() helper defers glow/shake/sfx
+  to the piece's arrival (tick-0 read, same pattern as the coin), and the
+  action feed now holds its queue until blockUntil — so every landing cue,
+  including the Start salary, plays at the tile, never at the roll. feedEnd()
+  (the AI gate) accounts for the hold.
+- Verified: 360/360 sim games still clean; ui.js syntax-checked.
+
+## The 2026-12-01 round 2 (provably fair dice)
+- User asked to ensure the dice are very randomized, each die separately.
+  The two dice were already separate Math.random() calls; upgraded so each
+  die is now an independent draw from the platform CSPRNG
+  (crypto.getRandomValues) with rejection sampling — bytes 252–255 are
+  redrawn so all six faces stay exactly 1/6 (no modulo bias); Math.random
+  remains only as a no-crypto fallback. roll() calls rollDie() twice.
+- New test/dice.mjs: deterministic stubbed-crypto checks (separate draws per
+  die, rejection, byte boundaries, Game.roll wiring) plus statistical bounds
+  over 300k rolls — per-face uniformity, doubles ≈ 1/6, mean 3.5, zero
+  correlation between the dice. All green; sim and content suites clean.
+
 ## Needs your input (updated)
 - Pass & play replaced fake online for matched players — confirm this framing,
   or green-light a real websocket server for true multiplayer.

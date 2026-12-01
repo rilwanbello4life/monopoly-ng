@@ -26,6 +26,24 @@ function shuffle(a) {
   return a;
 }
 
+/* One fair die, drawn independently per call — the two dice in roll() are two
+   separate draws, so one result never influences the other. Backed by the
+   platform CSPRNG (crypto) when present, with rejection sampling so no face
+   is favored: a byte is 0–255 and 256 is not a multiple of 6, so 252–255 are
+   rejected and redrawn (≈1.6% of draws) to keep every face exactly 1/6.
+   Math.random is only a fallback for environments without crypto. */
+export function rollDie() {
+  const c = globalThis.crypto;
+  if (c && typeof c.getRandomValues === 'function') {
+    const b = new Uint8Array(1);
+    for (;;) {
+      c.getRandomValues(b);
+      if (b[0] < 252) return 1 + (b[0] % 6);
+    }
+  }
+  return 1 + Math.floor(Math.random() * 6);
+}
+
 /* Standardized labels for every tile — the keys the audio banter manifest and
    any per-tile content hang off. Properties are numbered within their colour
    group in board order (property-brown-1 … property-blue-3), hubs and bills
@@ -569,7 +587,7 @@ export class Game {
     if (this.phase !== 'roll' && !(this.phase === 'act' && this.extraRoll)) return;
     this.extraRoll = false;
     const p = this.P;
-    const d1 = 1 + Math.floor(Math.random() * 6), d2 = 1 + Math.floor(Math.random() * 6);
+    const d1 = rollDie(), d2 = rollDie(); // two independent draws — see rollDie
     const s = d1 + d2;
     this.lastRoll = s;
     this.emit('dice', { d1, d2 });

@@ -178,13 +178,13 @@ function showIntro() {
 /* ================= engine events ================= */
 function wireGame(g) {
   g.on('log', e => logLine(e.msg, e.kind));
-  g.on('sfx', label => {
+  g.on('sfx', label => onArrive(() => {
     play(label); // localized banter — see audio/README.md
     /* text pools share the audio label namespace (event.<label>): every moment
        that can have a sound can have a slang line, from state or shared tier */
     const line = drawLine(boardId, 'event.' + label);
     if (line) logLine(line.text, 'banter');
-  });
+  }));
   g.on('dice', e => { lastDiceAt = Date.now(); showDice(e.d1, e.d2); (window.__rollTimes || (window.__rollTimes = [])).push(lastDiceAt); });
   g.on('card', e => { pendingCard = e; }); // shown once the piece lands — see afterLanding
   /* the dice finish tumbling, hold half a second, then the piece starts moving */
@@ -198,8 +198,8 @@ function wireGame(g) {
     setTimeout(afterLanding, wait + walkMs);
   });
   g.on('flash', i => { pulse(i, 'flash'); celebrateBuy(i); animHold = Date.now() + 1300; });
-  g.on('glow', i => { pulse(i, 'glow'); animHold = Date.now() + 900; });
-  g.on('shake', i => { pulse(i, 'hit'); animHold = Date.now() + 1100; });
+  g.on('glow', i => onArrive(() => { pulse(i, 'glow'); animHold = Date.now() + 900; }));
+  g.on('shake', i => onArrive(() => { pulse(i, 'hit'); animHold = Date.now() + 1100; }));
   g.on('action', e => showAction(e)); // the action feed — see below
   g.on('transfer', e => {
     /* every money movement flies a labelled coin: token → token between
@@ -387,17 +387,23 @@ const ACT_ICON = {
   jailcard: '🃏', bust: '💥', gain: '💵',
 };
 const ACT_HOLD = 1200, ACT_OUT = 300; // banner stays, then fades; the feed drains at this pace
-let actQ = [], actPlaying = false, bannerTimer = null;
-function feedEnd() { return Date.now() + (actQ.length + (actPlaying ? 1 : 0)) * (ACT_HOLD + ACT_OUT); }
+let actQ = [], actPlaying = false, bannerTimer = null, feedTimer = null;
+/* the feed holds at the piece's arrival too: a salary, rent or jail banner
+   belongs at the end of the walk, not at the roll that caused it */
+function feedEnd() { return Math.max(blockUntil, Date.now()) + (actQ.length + (actPlaying ? 1 : 0)) * (ACT_HOLD + ACT_OUT); }
 function showAction(e) {
   actQ.push(e);
   if (actQ.length > 5) actQ.splice(0, actQ.length - 5); // never lag far behind the game
-  if (!actPlaying) playAction();
+  /* tick 0 first: salary/tax actions arrive before the move event sets blockUntil */
+  if (!actPlaying && !feedTimer) feedTimer = setTimeout(playAction, 0);
 }
 function playAction() {
+  feedTimer = null;
+  if (!actQ.length) { actPlaying = false; return; }
+  const wait = blockUntil - Date.now();
+  if (wait > 0) { feedTimer = setTimeout(playAction, wait + 20); return; } // piece still walking — hold
   const e = actQ.shift();
-  actPlaying = !!e;
-  if (!e) return;
+  actPlaying = true;
   const el = $('#banner'), p = e.pi != null ? game.players[e.pi] : null; // nobid has no actor
   const actor = p ? `<span class="b-actor"><span class="odot" style="background:${PC[e.pi]}"></span>${esc(p.token)} <b style="color:${PC[e.pi]}">${esc(p.name)}</b></span>` : '';
   el.innerHTML = `${actor}
@@ -511,6 +517,19 @@ const tokEls = [];
 let lastDiceAt = 0;
 let blockUntil = 0; // prompts and landing cards wait until the piece arrives
 let animHold = 0;   // a purchase / billing animation is playing — let it finish
+
+/* Landing cues the engine emits while the piece is still walking — the Start
+   salary glow, the rent shake, their banners and sounds — wait for the piece
+   to arrive: the moment belongs at the tile, not at the roll. The tick-0 read
+   sees the blockUntil the move handler is about to set (salary and tax fire
+   just before the move event). Coins already wait this way via the transfer
+   handler; now every cue does. */
+function onArrive(fn) {
+  setTimeout(() => {
+    const wait = blockUntil - Date.now();
+    if (wait > 0) setTimeout(fn, wait); else fn();
+  }, 0);
+}
 
 /* once the piece has landed: show what happened — the deed card with Buy /
    Auction for a human on an unowned property, the auction panel if it's live */

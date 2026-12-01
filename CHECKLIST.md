@@ -1,5 +1,13 @@
 # Checklist — Nigerian Monopoly
-Updated: 2026-11-30 (rules audit). [x] done · [ ] planned · [?] needs your input
+Updated: 2026-12-01 (fair dice). [x] done · [ ] planned · [?] needs your input
+
+## Done — 2026-12-01 round 16 (provably fair dice)
+[x] Each die is now an independent CSPRNG draw (crypto.getRandomValues) with rejection sampling — no modulo bias, one die never influences the other; Math.random only as a no-crypto fallback
+[x] New test/dice.mjs: stubbed-crypto determinism + 300k-roll statistics (face uniformity, doubles ≈ 1/6, mean 3.5, zero inter-die correlation) — all green
+
+## Done — 2026-12-01 round 15 (no cue ahead of the walk)
+[x] GO salary (and the same bug on rent shakes, tax and jail cues) no longer fires before the piece arrives: glow/shake/sfx and the action feed now hold until the walk ends — every landing cue plays at the tile, never at the roll; the AI gate accounts for the hold
+[x] Verified: 360/360 sim games clean; ui.js syntax-checked
 
 ## Done — 2026-11-30 round 14 (rules completeness + one action per animation)
 [x] Full rules audit vs the official game; four gaps closed: Get Out of Jail Free cards are kept when drawn outside the jam (🃏 badge, "Play card" button, AI uses them before paying); the bank's 32-house/12-hotel supply is enforced and shown in the top bar (hotels break back only when houses exist; supply returns on sell/bust/trade); doubles that get you out of jail no longer grant an extra roll or count toward three-doubles; declined-property auctions open at the next player
