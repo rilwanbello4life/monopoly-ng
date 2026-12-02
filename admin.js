@@ -8,15 +8,15 @@
 import { BOARDS, BOARD_META } from './boards/index.js';
 import { assignLabels } from './engine.js';
 import { TOKENS } from './tokens.js';
-import { contentUrl, audioManifestUrl, imagesUrl, imageFileUrl, uploadDir } from './paths.js';
-import { setContentData, patchFor, resolvePool } from './content.js';
+import { contentUrl, audioManifestUrl, imagesUrl, imageFileUrl, audioFileUrl, uploadDir } from './paths.js';
+import { setContentData, patchFor, resolvePool, metaFor } from './content.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const SCOPES = ['shared', ...Object.keys(BOARDS)];
-const EMPTY = () => ({ tiles: {}, cards: {}, pools: {} });
-const CONTENT = {};   // scope -> {tiles, cards, pools}   (the tier files, editable)
+const EMPTY = () => ({ tiles: {}, cards: {}, pools: {}, meta: {}, tokens: {} });
+const CONTENT = {};   // scope -> {tiles, cards, pools, meta, tokens}  (the tier files, editable)
 const MANIFEST = {};  // scope -> {label: [files]}
 const IMAGES = {};    // boardId -> {label: filename}
 const BOARD = {};     // boardId -> cloned board with labels assigned
@@ -62,10 +62,20 @@ function poolKeys(scope) {
 const refLine = r => r ? `<div class="aref">original: <b>${esc(r.name)}</b> — ${esc(r.text)}</div>` : '';
 const badge = tier => tier ? `<span class="badge b-${tier}">${tier === 'state' ? esc(scopeName(curScope)) : 'shared'}</span>` : '';
 
+/* audition an uploaded clip — one at a time, like the game's own channel */
+let preview = null;
+function previewAudio(url) {
+  if (preview) { preview.pause(); preview = null; }
+  const a = new Audio(url);
+  preview = a;
+  a.play().catch(() => {});
+  a.onended = () => { if (preview === a) preview = null; };
+}
+
 function soundWidget(scope, label) {
   const files = (MANIFEST[scope] && MANIFEST[scope][label]) || [];
   const chips = files.map(f =>
-    `<span class="fchip">${esc(f)}<button class="fx" data-del="audio" data-scope="${esc(scope)}" data-name="${esc(f)}" title="delete">✕</button></span>`).join('');
+    `<span class="fchip"><button class="fx play" data-play="${esc(audioFileUrl(scope, f))}" title="play">▶</button>${esc(f)}<button class="fx" data-del="audio" data-scope="${esc(scope)}" data-name="${esc(f)}" title="delete">✕</button></span>`).join('');
   return `<div class="snd"><span class="sndlabel">${esc(label)}</span>
     <span class="fchips">${chips || '<i class="nof">no sounds</i>'}</span>
     <label class="up">＋ sound<input type="file" accept="audio/*" multiple hidden data-up="audio" data-scope="${esc(scope)}" data-label="${esc(label)}"></label></div>`;
@@ -108,12 +118,13 @@ function categories(scope) {
   if (scope === 'shared') return [
     { id: 'pools', icon: '💬', name: 'Phrase pools', desc: 'Slang & banter every board draws from', count: poolKeys('shared').length },
     { id: 'events', icon: '🔊', name: 'Game event sounds', desc: 'Pass Go, jail, buy, build, bust, win…', count: Object.keys(MANIFEST.shared || {}).length },
-    { id: 'tokens', icon: '🎲', name: 'Token sounds', desc: 'Move / stop sounds for every piece', count: TOKENS.length * 2 },
+    { id: 'tokens', icon: '🎲', name: 'Tokens & items', desc: 'Display names + move / stop sounds for every piece', count: TOKENS.length },
   ];
   const meta = BOARD_META[scope], groups = {};
   BOARD[scope].board.forEach(t => { if (t.t === 'p') (groups[t.g] = groups[t.g] || []).push(t); });
   const cnt = f => BOARD[scope].board.filter(f).length;
   return [
+    { id: 'board', icon: '🏙️', name: 'Board identity', desc: 'City name and blurb shown in the game', count: 1 },
     ...Object.keys(groups).map(g => ({
       id: 'g:' + g, dot: meta.G[g], name: meta.GROUP_NAMES[g] + ' group',
       desc: groups[g].map(t => t.n).join(' · '), count: groups[g].length })),
@@ -158,15 +169,29 @@ function soundRow(scope, label, title) {
     <div class="aleft"><b>${esc(title || label)}</b><code class="alabel">${esc(label)} · ${n} sound${n === 1 ? '' : 's'}</code></div></div>`;
 }
 
+function boardRow(scope) {
+  const def = BOARDS[scope], m = metaFor(scope);
+  const cur = m.value.name || def.name;
+  const from = m.from.name ? badge('state') : '<span class="badge b-none">built-in</span>';
+  return `<div class="arow click" data-open="identity">
+    <div class="aleft"><b>${esc(cur)}</b>${from}<code class="alabel">name · blurb</code></div>
+    <div class="aref">built-in: <b>${esc(def.name)}</b> — ${esc(def.sub)}</div></div>`;
+}
 function renderList(scope, cat) {
   let h = '';
-  if (cat === 'pools') {
+  if (cat === 'board') {
+    h = boardRow(scope);
+  } else if (cat === 'pools') {
     h = poolKeys(scope).map(k => poolRow(scope, k)).join('');
   } else if (cat === 'events') {
     h = Object.keys(MANIFEST.shared).map(l => soundRow('shared', l)).join('');
   } else if (cat === 'tokens') {
-    h = TOKENS.map(([, name, slug]) => `<div class="arow click" data-open="${esc(slug)}">
-      <div class="aleft"><span class="atok">${esc(name)}</span><code class="alabel">token-${esc(slug)}-move / -stop</code></div></div>`).join('');
+    h = TOKENS.map(([, name, slug]) => {
+      const p = patchFor('shared', 'tokens', slug);
+      const cur = (p && p.value.n) || name;
+      return `<div class="arow click" data-open="${esc(slug)}">
+      <div class="aleft"><span class="atok">${esc(cur)}</span>${p && p.from.n ? badge('shared') : ''}<code class="alabel">token-${esc(slug)}-move / -stop</code></div></div>`;
+    }).join('');
   } else if (isCardCat(cat)) {
     h = cardItems(scope, cat).map(c => cardRow(scope, c, cat)).join('');
   } else {
@@ -199,7 +224,7 @@ let editing = null; // {scope, cat, key, type}
 
 function openEditor(scope, cat, key) {
   const type = cat === 'pools' ? 'pool' : cat === 'events' ? 'sounds' : cat === 'tokens' ? 'token'
-    : isCardCat(cat) ? 'card' : 'tile';
+    : cat === 'board' ? 'board' : isCardCat(cat) ? 'card' : 'tile';
   editing = { scope, cat, key, type };
   let body = '';
   if (type === 'tile') {
@@ -235,14 +260,30 @@ function openEditor(scope, cat, key) {
   } else if (type === 'sounds') {
     body = `<h2>Event sound</h2><p class="fnote">Label <code>${esc(key)}</code></p>${soundWidget(scope, key)}`;
   } else if (type === 'token') {
-    body = `<h2>Token sounds</h2><p class="fnote">token-${esc(key)}-move / -stop</p>
+    const tok = TOKENS.find(t => t[2] === key);
+    if (!tok) return;
+    const p = patchFor('shared', 'tokens', key);
+    const cur = (p && p.value.n) || tok[1];
+    body = `<h2>${tok[0]} Token</h2>
+      <p class="fnote">Slug <code>${esc(key)}</code> · default name <code>${esc(tok[1])}</code> ${p && p.from.n ? badge('shared') : '<span class="badge b-none">built-in</span>'} — the emoji stays the token's identity, only the name shown beside it changes.</p>
+      <label class="fld">Display name<input id="ed-name" class="ain wide" value="${esc(cur)}"></label>
+      <h2>Token sounds</h2><p class="fnote">token-${esc(key)}-move / -stop</p>
       ${soundWidget(scope, 'token-' + key + '-move')}${soundWidget(scope, 'token-' + key + '-stop')}`;
+  } else if (type === 'board') {
+    const def = BOARDS[scope], m = metaFor(scope);
+    const name = m.value.name || def.name, sub = m.value.sub || def.sub;
+    body = `<h2>Board identity</h2>
+      <p class="fnote">The city name and blurb the game shows in its pickers, intro and log. ${m.from.name || m.from.sub ? badge('state') : '<span class="badge b-none">built-in</span>'}</p>
+      <label class="fld">Board name<input id="ed-bname" class="ain wide" value="${esc(name)}"></label>
+      <p class="fnote">Built-in: <code>${esc(def.name)}</code></p>
+      <label class="fld">Blurb<textarea id="ed-bsub" class="aint" rows="3">${esc(sub)}</textarea></label>
+      <p class="fnote">Built-in: ${esc(def.sub)}</p>`;
   }
   $('#edit-body').innerHTML = body;
   $('#edit-status').textContent = '';
-  $('#edit-revert').hidden = !(type === 'tile' || type === 'card' || type === 'pool');
+  $('#edit-revert').hidden = !(type === 'tile' || type === 'card' || type === 'pool' || type === 'token' || type === 'board');
   $('#dlg-edit').hidden = false;
-  const first = $('#ed-name') || $('#ed-text') || $('#ed-pool');
+  const first = $('#ed-name') || $('#ed-bname') || $('#ed-text') || $('#ed-pool');
   if (first) first.focus();
 }
 function closeEditor() {
@@ -276,6 +317,20 @@ async function saveEditor() {
     const lines = $('#ed-pool').value.split('\n').map(s => s.trim()).filter(Boolean);
     if (lines.length) CONTENT[scope].pools[key] = lines; else delete CONTENT[scope].pools[key];
     ok = await saveTier(scope);
+  } else if (type === 'token') {
+    const v = $('#ed-name').value.trim();
+    const tok = TOKENS.find(t => t[2] === key);
+    const o = CONTENT[scope].tokens[key] = CONTENT[scope].tokens[key] || {};
+    if (v && v !== tok[1]) o.n = v; else delete o.n;
+    if (!Object.keys(o).length) delete CONTENT[scope].tokens[key];
+    ok = await saveTier(scope);
+  } else if (type === 'board') {
+    const def = BOARDS[scope];
+    const m = CONTENT[scope].meta = CONTENT[scope].meta || {};
+    const nv = $('#ed-bname').value.trim(), sv = $('#ed-bsub').value.trim();
+    if (nv && nv !== def.name) m.name = nv; else delete m.name;
+    if (sv && sv !== def.sub) m.sub = sv; else delete m.sub;
+    ok = await saveTier(scope);
   }
   $('#edit-status').textContent = ok ? 'Saved.' : 'Save failed — is save.py running?';
   if (ok) { render(); closeEditor(); }
@@ -288,6 +343,8 @@ async function revertEditor() {
   if (type === 'tile') delete CONTENT[scope].tiles[key];
   else if (type === 'card') delete CONTENT[scope].cards[key];
   else if (type === 'pool') delete CONTENT[scope].pools[key];
+  else if (type === 'token') delete CONTENT[scope].tokens[key];
+  else if (type === 'board') CONTENT[scope].meta = {};
   if (await saveTier(scope)) { render(); closeEditor(); }
   else $('#edit-status').textContent = 'Save failed — is save.py running?';
 }
@@ -319,9 +376,23 @@ function render() {
 }
 
 /* ---------- delegated events ---------- */
+/* one file with every tier, manifest and image map — a backup you can
+   diff, or drop straight back onto a fresh deploy's content/ tree */
+function exportAll() {
+  const dump = { exported: new Date().toISOString(), content: CONTENT, audio: MANIFEST, images: IMAGES };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' }));
+  a.download = 'monopoly-ng-content.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
 document.addEventListener('click', async e => {
   if (e.target.closest('[data-close]')) return closeEditor();
   if (e.target === $('#dlg-edit')) return closeEditor(); // backdrop
+  const pl = e.target.closest('[data-play]');
+  if (pl) return previewAudio(pl.dataset.play);
+  if (e.target.closest('#export-all')) return exportAll();
   const del = e.target.closest('[data-del]');
   if (del) {
     const { del: kind, scope, name } = del.dataset;
@@ -391,7 +462,8 @@ window.addEventListener('hashchange', () => { if (!$('#dlg-edit').hidden) closeE
       getJSON(contentUrl(scope), null), getJSON(audioManifestUrl(scope), null),
     ]);
     CONTENT[scope] = content && typeof content === 'object'
-      ? { tiles: content.tiles || {}, cards: content.cards || {}, pools: content.pools || {} } : EMPTY();
+      ? { tiles: content.tiles || {}, cards: content.cards || {}, pools: content.pools || {},
+          meta: content.meta || {}, tokens: content.tokens || {} } : EMPTY();
     MANIFEST[scope] = manifest && typeof manifest === 'object' ? manifest : {};
     setContentData(scope, CONTENT[scope]);
   }));

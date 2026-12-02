@@ -4,7 +4,7 @@ import { Game, SCALE, fmt, JAIL_PAY, HOUSE_MAX } from './engine.js';
 import { BOARDS, BOARD_META } from './boards/index.js';
 import { aiStep } from './ai.js';
 import { loadAudio, setAudioBoard, play, cueLength, isMuted, toggleMute } from './audio.js';
-import { loadShared, loadState, loadImageManifest, applyContent, drawLine, imageUrl } from './content.js';
+import { loadShared, loadState, loadImageManifest, applyContent, applyMeta, tokenName, drawLine, imageUrl } from './content.js';
 import { TOKENS, TOKANIM, slugOf } from './tokens.js';
 import { snapshot, Timeline, BEAT } from './view.js';
 
@@ -18,6 +18,8 @@ const BGN = () => BOARD_META[boardId].GROUP_NAMES;
 let game = null;
 let me = { name: '', token: '🛵', dice: 'clay' };
 let flowStep = 'signup', boardId = 'lagos', mode = 'solo', roster = [];
+let hotRoster = [];       // pass & play: what each seat chose for itself
+let pSetup = null;        // { i, total, tok, name } while seats introduce themselves
 let tr = null;            // trade being built: {t, x}
 let aiTimer = null;
 
@@ -91,8 +93,8 @@ function renderFlow() {
     $('#fname').focus();
   } else if (flowStep === 'state') {
     flow(`${head('Pick your state')}<p class="fnote">The whole board is that city — its areas, hubs, bills and happenings.</p>` +
-      Object.keys(BOARDS).map(id => `<button class="fcard" data-board="${id}">
-        <span class="pickname">${BOARDS[id].name}</span><span class="picksub">${BOARDS[id].sub}</span></button>`).join(''));
+      Object.keys(BOARDS).map(id => { const m = applyMeta(BOARDS[id], id); return `<button class="fcard" data-board="${id}">
+        <span class="pickname">${esc(m.name)}</span><span class="picksub">${esc(m.sub)}</span></button>`; }).join(''));
     $('#flowcard').querySelectorAll('[data-board]').forEach(b => b.onclick = () => {
       boardId = b.dataset.board;
       /* warm this board's tiers while the player picks tokens — startGame awaits
@@ -102,7 +104,7 @@ function renderFlow() {
     });
   } else if (flowStep === 'gear') {
     flow(`${head('Choose your token and dice')}<p class="fnote">Defaults are set — you can still change them before the game starts.</p>
-      <div class="frow">${TOKENS.map(t => `<button class="chip${me.token === t[0] ? ' on' : ''}" data-tok="${t[0]}">${t[0]} ${t[1]}</button>`).join('')}</div>
+      <div class="frow">${TOKENS.map(t => `<button class="chip${me.token === t[0] ? ' on' : ''}" data-tok="${t[0]}">${t[0]} ${esc(tokenName(t[2]) || t[1])}</button>`).join('')}</div>
       <div class="frow">${SKINS.map(s => { const k = SKIN_STYLE[s[0]];
         return `<button class="chip${me.dice === s[0] ? ' on' : ''}" data-skin="${s[0]}"><span class="dswatch" style="background:linear-gradient(145deg,${k.d1},${k.d2});border-color:${k.edge};border-radius:${k.rad}"><i style="background:${k.pip}"></i></span>${s[1]}</button>`;
       }).join('')}</div>
@@ -123,8 +125,32 @@ function renderFlow() {
     flow(`${head(mode === 'solo' ? 'How many drivers?' : 'How many people?')}
       <div class="frow">${[1, 2, 3].map(n => `<button class="chip big" data-n="${n}">${n + 1} ${mode === 'solo' ? 'drivers' : 'players'}</button>`).join('')}</div>
       <button class="ghost" id="fback">Back</button>`);
-    $('#flowcard').querySelectorAll('[data-n]').forEach(b => b.onclick = () => startGame(n_of(b)));
+    $('#flowcard').querySelectorAll('[data-n]').forEach(b => b.onclick = () => {
+      const n = n_of(b);
+      if (mode === 'hotseat') { /* every seat sets itself up first */
+        hotRoster = []; pSetup = { i: 2, total: n + 1, tok: null, name: '' };
+        flowStep = 'psetup'; renderFlow();
+      } else startGame(n);
+    });
     $('#fback').onclick = () => { flowStep = 'mode'; renderFlow(); };
+  } else if (flowStep === 'psetup') {
+    /* pass & play: the device changes hands before the board does — each
+       player picks their own name and token, taken ones stay locked */
+    const idx = pSetup.i;
+    const taken = new Set([me.token, ...hotRoster.map(r => r.token)]);
+    if (!pSetup.tok || taken.has(pSetup.tok)) pSetup.tok = (TOKENS.find(t => !taken.has(t[0])) || TOKENS[0])[0];
+    flow(`${head(`Player ${idx} — set yourself up`)}
+      <p class="fnote">Pass the device to player ${idx}. Pick the name and token the table will see.</p>
+      <input id="pname" maxlength="18" placeholder="Player ${idx}" value="${esc(pSetup.name)}">
+      <div class="frow">${TOKENS.map(t => `<button class="chip${pSetup.tok === t[0] ? ' on' : ''}"${taken.has(t[0]) ? ' disabled title="taken"' : ''} data-tok="${t[0]}">${t[0]} ${esc(tokenName(t[2]) || t[1])}</button>`).join('')}</div>
+      <button class="go big" id="fnext">${idx >= pSetup.total ? 'Start the game' : `Player ${idx} ready →`}</button>`);
+    const keepName = () => { pSetup.name = $('#pname').value; };
+    $('#flowcard').querySelectorAll('[data-tok]').forEach(b => { if (!b.disabled) b.onclick = () => { keepName(); pSetup.tok = b.dataset.tok; renderFlow(); }; });
+    $('#fnext').onclick = () => {
+      hotRoster.push({ name: $('#pname').value.trim() || `Player ${idx}`, token: pSetup.tok });
+      if (idx >= pSetup.total) { const extra = pSetup.total - 1; pSetup = null; startGame(extra); }
+      else { pSetup.i++; pSetup.tok = null; pSetup.name = ''; renderFlow(); }
+    };
   } else if (flowStep === 'pool') {
     /* countdown is driven by findGame() */
   }
@@ -133,26 +159,41 @@ const n_of = b => +b.dataset.n;
 
 function openSeatPicker(m) { mode = m; flowStep = 'seats'; renderFlow(); }
 
+/* the computer drivers: a fresh random crew every game — you never play
+   the same Chinedu twice. Tagged COM everywhere they're named. */
+const AI_NAMES = ['Chinedu', 'Amina', 'Tunde', 'Ngozi', 'Femi', 'Zainab',
+  'Kelechi', 'Halima', 'Segun', 'Adaeze', 'Musa', 'Bola'];
+const pickCrew = n => AI_NAMES.map(v => [Math.random(), v])
+  .sort((a, b) => a[0] - b[0]).slice(0, n).map(x => x[1]);
+
 /* ---------- online pool (same server): honest framing — matched players share one device ---------- */
 async function findGame() {
   flowStep = 'pool'; showScreen('flow');
   const city = boardId, t0 = Date.now();
   try { await fetch(`/pool?city=${city}&name=${encodeURIComponent(me.name)}&token=${encodeURIComponent(me.token)}`, { method: 'POST' }); } catch (e) {}
   let others = [];
+  /* the card is dealt once — the countdown only updates its live parts.
+     Re-rendering through flow() every tick replayed the rise animation,
+     so the whole card kept sliding up while you waited. */
+  flow(`<h2 class="fstep">Searching ${esc(applyMeta(BOARDS[city], city).name)} tables</h2>
+    <p class="fnote" id="pool-count"></p>
+    <div class="lbar"><div class="lfill" id="pool-fill"></div></div>
+    <div class="frow">${TOKENS.slice(0, 4).map(t => `<button class="chip${me.token === t[0] ? ' on' : ''}" data-tok="${t[0]}">${t[0]}</button>`).join('')}</div>
+    <button class="ghost" id="fback">Play solo instead</button>`);
+  $('#flowcard').querySelectorAll('[data-tok]').forEach(b => b.onclick = () => {
+    me.token = b.dataset.tok;
+    $('#flowcard').querySelectorAll('[data-tok]').forEach(x => x.classList.toggle('on', x === b));
+  });
+  $('#fback').onclick = () => { flowStep = 'mode'; renderFlow(); };
   for (;;) {
     const el = Date.now() - t0;
+    $('#pool-count').textContent = `${1 + others.length} at the table — a game starts at 2, up to 4. Matched players take turns on this device.`;
+    $('#pool-fill').style.width = `${Math.max(0, Math.round((1 - el / 20000) * 100))}%`;
     if (el >= 20000) break;
     try {
       const d = await (await fetch(`/pool?city=${city}`)).json();
       others = d.filter(x => x.city === city && x.name !== me.name).slice(0, 3);
     } catch (e) {}
-    flow(`<h2 class="fstep">Searching ${BOARDS[city].name} tables</h2>
-      <p class="fnote">${1 + others.length} at the table — a game starts at 2, up to 4. Matched players take turns on this device.</p>
-      <div class="lbar"><div class="lfill" style="width:${Math.round((1 - el / 20000) * 100)}%"></div></div>
-      <div class="frow">${TOKENS.slice(0, 4).map(t => `<button class="chip${me.token === t[0] ? ' on' : ''}" data-tok="${t[0]}">${t[0]}</button>`).join('')}</div>
-      <button class="ghost" id="fback">Play solo instead</button>`);
-    $('#flowcard').querySelectorAll('[data-tok]').forEach(b => b.onclick = () => { me.token = b.dataset.tok; });
-    $('#fback').onclick = () => { flowStep = 'mode'; renderFlow(); };
     await new Promise(r => setTimeout(r, 1500));
   }
   if (others.length) {
@@ -170,11 +211,17 @@ async function startGame(extra, fromPool) {
   const players = [{ name: me.name, token: me.token, ai: false }];
   if (fromPool) { players.length = 0; players.push(...roster.map(r => ({ ...r, ai: false }))); }
   else if (mode === 'solo') {
-    const names = ['Chinedu', 'Amina', 'Tunde'];
+    const names = pickCrew(extra);
     const toks = ['🚁', '🐐', '🪙'];
     for (let i = 0; i < extra; i++) players.push({ name: names[i], token: toks[i], ai: true });
   } else {
-    for (let i = 0; i < extra; i++) players.push({ name: `Player ${i + 2}`, token: TOKENS[i + 1][0], ai: false });
+    /* pass & play: every seat came through psetup with its own name/token;
+       the numbered defaults are only a safety net for a missing roster */
+    for (let i = 0; i < extra; i++) {
+      const r = hotRoster[i];
+      players.push(r ? { name: r.name, token: r.token, ai: false }
+        : { name: `Player ${i + 2}`, token: TOKENS[i + 1][0], ai: false });
+    }
   }
   const b = BOARDS[boardId];
   await Promise.all([loadShared(), loadState(boardId), loadImageManifest(boardId), setAudioBoard(boardId)]);
@@ -184,13 +231,16 @@ async function startGame(extra, fromPool) {
   /* CDA edition: the 2021+ deck is the default; ?chest=classic plays the
      2008–2021 deck (both ship in the board file, see boards/CARDS-REFERENCE.md) */
   const chest = new URLSearchParams(location.search).get('chest') === 'classic' ? c.chestClassic : c.chest;
-  game = new Game({ board: c.board, chance: c.chance, chest, players, jailName: b.jailName });
+  /* the jail's name comes from the merged board, so a board-room rename of
+     the jail tile reaches the engine's messages too */
+  const jailTile = c.board.find(t => t.t === 'jail');
+  game = new Game({ board: c.board, chance: c.chance, chest, players, jailName: (jailTile && jailTile.n) || b.jailName });
   view = snapshot(game); // the opening position — everything after it is a beat
   wireGame(game);
   showScreen('game');
   buildBoard();
   restDice(3, 4); // the dice are on the table before anyone throws them
-  logLine(`New ${b.name} board. ${fmt(1500 * SCALE)} each. Buy the areas, keep the crown.`, 'info');
+  logLine(`New ${applyMeta(b, boardId).name} board. ${fmt(1500 * SCALE)} each. Buy the areas, keep the crown.`, 'info');
   paint();
   showIntro();
 }
@@ -198,10 +248,11 @@ async function startGame(extra, fromPool) {
 /* game-start transition: the board name and the drivers sweep in, then the board is revealed */
 let introTimer = null;
 function showIntro() {
-  $('#intro-board').textContent = BOARDS[boardId].name.toUpperCase() + ' BOARD';
-  $('#artword').textContent = BOARDS[boardId].name.toUpperCase();
+  const boardName = applyMeta(BOARDS[boardId], boardId).name.toUpperCase();
+  $('#intro-board').textContent = boardName + ' BOARD';
+  $('#artword').textContent = boardName;
   $('#intro-players').innerHTML = game.players
-    .map((p, i) => `<span class="ip" style="animation-delay:${0.35 + i * 0.18}s"><b style="color:${PC[i]}">${p.token}</b> ${esc(p.name)}</span>`).join('');
+    .map((p, i) => `<span class="ip" style="animation-delay:${0.35 + i * 0.18}s"><b style="color:${PC[i]}">${p.token}</b> ${esc(p.name)}${p.ai ? ' <span class="ai-tag">COM</span>' : ''}</span>`).join('');
   openDlg('#dlg-intro');
   let done = false;
   const finish = () => {
@@ -294,7 +345,8 @@ function wireGame(g) {
   g.on('over', e => beat({ tag: 'over', ms: 0, play: () => {
     clearTimeout(aiTimer);
     if (e.winner != null) {
-      $('#win-name').textContent = game.players[e.winner].name + ' owns the board';
+      const w = game.players[e.winner];
+      $('#win-name').textContent = w.name + (w.ai ? ' (COM)' : '') + ' owns the board';
       $('#win-score').textContent = fmt(game.totalAssets(e.winner) * SCALE) + ' in assets · ' + e.how;
       setTimeout(() => openDlg('#dlg-win'), 900);
     }
@@ -814,7 +866,7 @@ function renderCentre() {
   if (!tl.idle()) { $('#actions').innerHTML = ''; $('#dock').hidden = true; return; }
   const p = game.P;
   const turn = $('#turnchip');
-  turn.innerHTML = `<span class="odot" style="background:${PC[game.cur]}"></span> ${esc(p.name)}${p.ai ? ' <span class="ai-tag">driver</span>' : ''}`;
+  turn.innerHTML = `<span class="odot" style="background:${PC[game.cur]}"></span> ${esc(p.name)}${p.ai ? ' <span class="ai-tag">COM</span>' : ''}`;
   $('#turnchip').classList.toggle('mine', !p.ai);
   const a = game.legalActions();
   renderDock(a, p);
@@ -933,7 +985,7 @@ function renderPlayers() {
     <div class="prow${i === view.cur ? ' cur' : ''}${q.dead ? ' dead' : ''}">
       <span class="odot" style="background:${PC[i]}"></span>
       <span class="ptok">${q.token}</span>
-      <span class="pname">${esc(q.name)}${q.ai ? ' <span class="ai-tag">driver</span>' : ''}${q.jailCards ? ` <span class="jcard" title="Get Out of Jail Free cards held">🃏${q.jailCards}</span>` : ''}</span>
+      <span class="pname">${esc(q.name)}${q.ai ? ' <span class="ai-tag">COM</span>' : ''}${q.jailCards ? ` <span class="jcard" title="Get Out of Jail Free cards held">🃏${q.jailCards}</span>` : ''}</span>
       <span class="pamt ${q.money < 100 ? 'low' : ''}">${fmt(q.money * SCALE)}</span>
       <span class="ppos">${q.dead ? 'out' : q.inJail ? '⛓️ ' + view.jailName : game.board[q.pos].n}</span>
     </div>`).join('');
@@ -1366,7 +1418,10 @@ paintSound();
   applySpeed(ix);
   $('#btn-speed').onclick = () => applySpeed(speedIx + 1);
 }
-loadShared(); // shared tier (pools, generic text) — state tier loads on board pick
+/* shared tier (pools, generic text, token names) at boot; every state tier
+   too, so the state picker can show board-room renames before a pick —
+   startGame awaits these again, which is a cached no-op */
+loadShared().then(() => Promise.all(Object.keys(BOARDS).map(id => loadState(id))));
 loadAudio();
 $('#btn-rules').onclick = () => openDlg('#dlg-rules');
 

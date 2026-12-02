@@ -2,7 +2,7 @@
    No network, no DOM — tiers are injected with setContentData.
    Run: node test/content.mjs */
 import { BOARDS } from '../boards/index.js';
-import { setContentData, patchFor, applyContent, resolvePool, drawLine, assertUniqueCardIds } from '../content.js';
+import { setContentData, patchFor, applyContent, applyMeta, metaFor, tokenName, resolvePool, drawLine, assertUniqueCardIds } from '../content.js';
 import { contentUrl, audioManifestUrl, audioFileUrl, imagesUrl, imageFileUrl, uploadDir } from '../paths.js';
 
 let failures = 0;
@@ -43,10 +43,12 @@ setContentData('shared', {
   tiles: { 'property-pink-1': { n: 'Shared Name' } },
   cards: { 'chance-go': { t: 'Shared card' }, 'chest-tax-refund': { t: 'Shared classic card' } },
   pools: { 'event.buy': ['shared line 1', 'shared line 2'], 'card.chance.flavor': ['shared flavor'] },
+  tokens: { okokari: { n: 'Okada' } },
 });
 setContentData('lagos', {
   tiles: { 'property-pink-1': { n: 'Lagos Name' } },
   pools: { 'event.buy': ['lagos line'] },
+  meta: { name: 'Lagos State' },
 });
 
 const p = patchFor('lagos', 'tiles', 'property-pink-1');
@@ -55,6 +57,16 @@ const pc = patchFor('lagos', 'cards', 'chance-go');
 check('shared applies when state silent', pc && pc.value.t === 'Shared card' && pc.from.t === 'shared');
 check('unknown key has no patch', patchFor('lagos', 'tiles', 'property-blue-9') === null);
 check('shared scope reads only shared', patchFor('shared', 'tiles', 'property-pink-1').value.n === 'Shared Name');
+
+/* ---------- board identity + token names ---------- */
+const meta = metaFor('lagos');
+check('board name override with provenance', meta.value.name === 'Lagos State' && meta.from.name === 'state');
+const am = applyMeta(BOARDS.lagos, 'lagos');
+check('applyMeta layers the override over board defaults', am.name === 'Lagos State');
+check('applyMeta keeps board-file fields the tier never set', am.sub === BOARDS.lagos.sub);
+check('applyMeta falls back to the board file entirely', applyMeta(BOARDS.lagos, 'abuja-not-loaded').name === BOARDS.lagos.name);
+check('token name override resolves', tokenName('okokari') === 'Okada');
+check('unknown token slug has no override', tokenName('nope') === null);
 
 const merged = applyContent(BOARDS.lagos, 'lagos');
 const pink1 = merged.board.find(t => t.label === 'property-pink-1');
@@ -135,9 +147,14 @@ check('drawLine on empty pool is null', drawLine('lagos', 'event.win') === null)
 }
 
 /* ---------- malformed tiers never throw ---------- */
-setContentData('bad', { pools: { 'event.buy': 'not an array' }, tiles: { 'x': 'no' } });
+setContentData('bad', {
+  pools: { 'event.buy': 'not an array' }, tiles: { 'x': 'no' },
+  meta: { name: 42, sub: '  ' }, tokens: { x: 'no' },
+});
 check('malformed pool ignored', resolvePool('bad', 'event.buy').tier === 'shared'); // falls through to shared
 check('malformed tile patch dropped', patchFor('bad', 'tiles', 'x') === null);
+check('non-string / blank meta dropped', metaFor('bad').value.name === undefined && metaFor('bad').value.sub === undefined);
+check('malformed token patch dropped', patchFor('bad', 'tokens', 'x') === null);
 
 console.log(failures ? `\n${failures} FAILED` : '\nall content tests passed');
 process.exit(failures ? 1 : 0);

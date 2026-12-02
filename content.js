@@ -4,7 +4,9 @@
    and one per state board. Precedence everywhere: state > shared > the board
    file's own defaults. Tiles are keyed by their assignLabels label (unique
    within a board, stable because boards/REFERENCE.md freezes the 40-tile
-   structure); cards are keyed by their unique `id`.
+   structure); cards are keyed by their unique `id`; token (piece) names are
+   keyed by slug in the shared tier; `meta` carries board-level text (name,
+   blurb) for one state.
 
    Pools are lists of slang/joke/banter lines keyed by the same label
    namespace the audio uses (event.<sfx-label>, card.<deck>.flavor,
@@ -18,7 +20,7 @@
 import { assignLabels } from './engine.js';
 import { contentUrl, imagesUrl, imageFileUrl } from './paths.js';
 
-const EMPTY = () => ({ tiles: {}, cards: {}, pools: {} });
+const EMPTY = () => ({ tiles: {}, cards: {}, pools: {}, meta: {}, tokens: {} });
 const shared = EMPTY();
 const states = new Map();      // boardId -> {tiles, cards, pools}
 const imageManifests = new Map(); // boardId -> {label: filename}
@@ -31,10 +33,13 @@ async function getJSON(url) {
 function normalize(d) {
   if (!d || typeof d !== 'object') return EMPTY();
   const out = EMPTY();
-  for (const kind of ['tiles', 'cards']) {
+  for (const kind of ['tiles', 'cards', 'tokens']) {
     if (d[kind] && typeof d[kind] === 'object') {
       for (const [k, v] of Object.entries(d[kind])) if (v && typeof v === 'object') out[kind][k] = v;
     }
+  }
+  if (d.meta && typeof d.meta === 'object') {
+    for (const [k, v] of Object.entries(d.meta)) if (typeof v === 'string' && v.trim()) out.meta[k] = v;
   }
   if (d.pools && typeof d.pools === 'object') {
     for (const [k, v] of Object.entries(d.pools)) if (Array.isArray(v)) out.pools[k] = v.filter(x => typeof x === 'string');
@@ -64,7 +69,7 @@ export async function loadImageManifest(boardId) {
 /* test/admin injection: skip the fetch for one scope */
 export function setContentData(scope, data) {
   const n = normalize(data);
-  if (scope === 'shared') { shared.tiles = n.tiles; shared.cards = n.cards; shared.pools = n.pools; }
+  if (scope === 'shared') Object.assign(shared, n);
   else states.set(scope, n);
 }
 
@@ -82,6 +87,31 @@ export function patchFor(boardId, kind, key) {
   if (s) for (const k in s) from[k] = 'shared';
   if (t) for (const k in t) from[k] = 'state';
   return { value, from };
+}
+
+/* board-level text (name, blurb) — merged across tiers with provenance,
+   same shape as patchFor. The board file's own name/sub stay the fallback. */
+export function metaFor(boardId) {
+  const st = stateOf(boardId).meta;
+  const value = Object.assign({}, shared.meta, st);
+  const from = {};
+  for (const k in shared.meta) from[k] = 'shared';
+  for (const k in st) from[k] = 'state';
+  return { value, from };
+}
+
+/* the board's display identity as the game should show it: board defaults
+   with both content tiers layered over — the text counterpart of applyContent */
+export function applyMeta(b, boardId) {
+  return Object.assign({ name: b.name, sub: b.sub }, metaFor(boardId).value);
+}
+
+/* a token's (playable object's) display name override, or null. Tokens are
+   shared-tier only — the emoji stays the identity (players store it, slugOf
+   maps it), only the name shown beside it is editable. */
+export function tokenName(slug) {
+  const p = patchFor('shared', 'tokens', slug);
+  return (p && p.value.n) || null;
 }
 
 /* clone the board data and layer both tiers over it — the board files stay

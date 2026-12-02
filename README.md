@@ -140,9 +140,12 @@ cowrie — each its own colour, texture and edge roundness) → choose how to
 play:
 
 - **Solo vs drivers** — you against 1–3 computer drivers that buy, build,
-  trade and pay rent on their own.
-- **Pass & play** — 2–4 people on one device; the game hands over with a
-  "pass the device" screen at each turn.
+  trade and pay rent on their own. The crew is drawn fresh from a pool of
+  12 names every game, and every driver is tagged **COM** wherever it's
+  named — strip, turn chip, intro and trophy screen.
+- **Pass & play** — 2–4 people on one device. Each seat sets itself up
+  first (name + token, taken tokens locked), then the game hands over with
+  a "pass the device" screen at each turn.
 - **Find players on this server** — a 20-second countdown against the pool in
   `pool.json`; matched players join a pass & play table. Entries older than
   5 minutes are pruned.
@@ -200,19 +203,28 @@ silently never firing.
 
 Open **http://localhost:8123/admin.html** while `save.py` is running. It is a
 drill-down: pick a **scope** (🌍 Shared — content for every board — or a
-state), then a **section** (a colour group, the Chance deck, the CDA deck,
-hubs & bills, phrase pools, token sounds…), then an **item** — edits open in
-a popup, browser-back works, and every row shows the *original Monopoly*
-reference beside your version plus a badge saying which tier currently wins
-(state → shared → built-in, exactly how the game resolves it).
+state), then a **section** (the board's own name, a colour group, the Chance
+deck, the CDA deck, hubs & bills, phrase pools, tokens…), then an **item** —
+edits open in a popup, browser-back works, and every row shows the *original
+Monopoly* reference beside your version plus a badge saying which tier
+currently wins (state → shared → built-in, exactly how the game resolves it).
 
 - **Text** — rename any tile, rewrite any card, per scope. A state edit
   overrides the shared one; "Revert" drops back down a tier.
+- **Board identity** — rename the city itself (name + blurb): the pickers,
+  the intro sweep, the log and matchmaking all read the override. Renaming
+  the jail tile renames the prison in the engine's messages too.
+- **Tokens & items** — rename any of the 18 pieces (the emoji stays the
+  token's identity — only the name shown beside it changes), plus move/stop
+  sounds per piece.
 - **Sounds** — upload/delete per label; the right tier's manifest updates
-  itself.
+  itself, and every uploaded clip has a **▶ button to audition it** in place.
 - **Photos** — tile photos upload to the state scope and show greyed on the
   property card in the game.
 - **Phrase pools** — one line per row, with the shared fallback shown.
+- **Export all** — one button downloads every text edit, sound manifest and
+  image map as a single JSON — a backup, or a content tree to drop on a
+  fresh deploy.
 
 Saves are per item and write only that item's tier file
 (`POST /content/<scope>.json`, `/audio/<scope>/manifest.json`,
@@ -363,8 +375,9 @@ only ~3% need the cap.
     tokens.js           the 18 playable objects (shared by game + board room)
     paths.js            every content/asset URL in one place; __ASSET_BASE__
                         switches reads to an object store
-    content.js          two-tier merge (state > shared > board defaults),
-                        phrase-pool resolution, image resolution — no DOM
+    content.js          two-tier merge (state > shared > board defaults) for
+                        tiles, cards, pools, board identity and token names,
+                        image resolution — no DOM
     boards/REFERENCE.md the master 40-tile spec every city board copies
     boards/CARDS-REFERENCE.md the canonical 16/16/16 card decks — the slot-by-slot
                         mapping reference; original card text lives nowhere else
